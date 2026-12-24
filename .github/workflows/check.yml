@@ -113,13 +113,27 @@ jobs:
         with:
           toolchain: pinned
           cache: "false"
-      - name: Install fs-ci at the revision of this workflow file
-        working-directory: ${{ runner.temp }}
+      - name: Revision of this workflow file
+        id: fsci-rev
         env:
           JOB: ${{ toJSON(job) }}
         run: |
           REV="$(printf '%s' "$JOB" | jq -r 'select(.workflow_repository == "FreeSynergy/fs-release" or .workflow_repository == "FreeSynergy-Net/fs-tool-ci") | .workflow_sha // empty')"
           [[ "$REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::program-code runs only from a workflow file of fs-release (job.workflow_sha is not a full commit SHA)"; exit 2; }
+          echo "rev=$REV" >> "$GITHUB_OUTPUT"
+      # the installed binary is cached by the full revision (and the runner image), never by a file of the caller: 2.5 minutes of `cargo install` become a restore. A new branch reads the default-branch cache; a miss installs as before.
+      - name: Cache fs-ci
+        id: fsci-cache
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ${{ runner.temp }}/fspc
+          key: fsci-${{ runner.os }}-${{ runner.arch }}-${{ steps.fsci-rev.outputs.rev }}
+      - name: Install fs-ci at the revision of this workflow file
+        if: steps.fsci-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        env:
+          REV: ${{ steps.fsci-rev.outputs.rev }}
+        run: |
           CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-ci --rev "$REV" --locked --root "$RUNNER_TEMP/fspc" fs-tool-ci
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
