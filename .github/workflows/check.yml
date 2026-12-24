@@ -302,7 +302,7 @@ jobs:
           # a restored cargo cache may hold an OLD copy of the freesynergy index (fs-kernel-registry ^0.7.4 not found, candidates up to 0.6.19): drop it, cargo fetches it fresh
           rm -rf "${CARGO_HOME:-$HOME/.cargo}"/registry/index "${CARGO_HOME:-$HOME/.cargo}"/registry/cache
           CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-ci --rev "$REV" --locked --root "$RUNNER_TEMP/fsnc" fs-tool-neutral-check
-          "$RUNNER_TEMP/fsnc/bin/fs-tool-neutral-check" . --mode "$MODE"
+          "$RUNNER_TEMP/fsnc/bin/fs-neutral-check" . --mode "$MODE"
       - name: fs-blueprint (sheet module probe)
         if: hashFiles('.github/workflows/release.yml') != '' && hashFiles('commands.toml') != '' && hashFiles('Cargo.toml') == ''
         env:
