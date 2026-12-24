@@ -18,3 +18,4 @@ Open items for this repo. Done = tick the line in the same commit that does the 
 - [ ] 24.12. `data/file-owners.toml` and its test (`fs-tool-review-depth` in `fs-tool-release` today) move to the reader of the owner list; A owns the file
 - [ ] 24.12. review `scripts/`: 135 scripts came by name reference from the actions and workflows; scripts that only tests use may belong to the release half
 - [ ] 24.12. freeze rule for this repo as data: changes to this repo are batched into at most one pin round a day, once the pin rounds of the past weeks are classified by the paths that forced them
+- [ ] 24.12. move `data/b-pin.toml` to a current fs-tool-release main as a head of this repo (C13, its own rows; not C7's pin round, which only moves fs-tool-release workflow pins; needs S1's go; scan timing; main was c7f29aa9 on 24.12., pin 31b1eccc is an ancestor, nothing broken): one line plus the `b_pin` test, rows needed
