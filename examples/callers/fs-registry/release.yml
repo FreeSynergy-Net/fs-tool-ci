@@ -1,0 +1,32 @@
+# Copy to fs-registry/.github/workflows/release.yml
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  actions: read   # the release waits for the check run of the tag
+  contents: write
+  id-token: write
+  attestations: write
+  packages: write   # container job (GitHub checks job permissions even when the job is skipped)
+
+jobs:
+  release:
+    uses: FreeSynergy-Net/fs-tool-release/.github/workflows/release.yml@main
+    with:
+      binaries: fs-registry
+      cargo-package: fs-registry          # workspace: fs-registry, fs-registry-client, fs-registry-proto
+      kind: daemon
+      app-id: net.freesynergy.Hub
+      description: FreeSynergy Hub daemon
+      windows-targets: ""            # a daemon: Linux and macOS only for now
+      # OCI image from the Linux binaries. Only exported as an archive into the draft release;
+      # set container-push: true (and container-image) to publish to ghcr.io.
+      container: true
+      containerfile: Containerfile
+      container-image: ghcr.io/freesynergy/fs-registry
+      container-push: false
+    secrets:
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}

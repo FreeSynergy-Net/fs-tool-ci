@@ -1,0 +1,44 @@
+# Kinds of files a program (data package) may hold; read by `fs-ci check-program-code` (embedded in the revision, never taken from the caller).
+# What is not listed here is only a HINT (a list of files in the output, rc unchanged). Never allowed, whatever is listed: code
+# (Rust, Cargo files, scripts, binaries, files with the execute bit, toml with [package]/[workspace]; rule of the crate fs-program-rule).
+# To allow another kind of data: add a line here, nothing else.
+
+# Not counted against the limits of the old stock (files and lines), by exact file name and only while the file is TOML.
+# Why: the limit is there for code a person reads; manifest and lock grow when a dependency changes. They stay forbidden in every program without a list entry.
+uncounted = ["Cargo.toml", "Cargo.lock"]
+
+# Files at the root of the repo, by exact name or by prefix.
+root_files = ["scaffold.toml", ".gitignore", ".gitattributes", "CODEOWNERS"]
+root_prefixes = ["README", "CHANGELOG", "LICENSE", "LICENCE", "NOTICE"]
+
+# A DATA repo (family word `data-`, `fs-data-<x>`) holds data in any folder: these extensions are data there (code and unknown files stay red).
+data_extensions = ["toml", "json", "csv", "tsv", "txt", "md", "ics", "xml", "yml", "yaml", "geojson", "mf2"]
+
+# Folders and the extensions allowed below them (no `extensions` = every non-code file).
+[[dir]]
+path = "forms/"
+extensions = ["toml"]
+
+[[dir]]
+path = "schema/"
+extensions = ["capnp", "sql"]
+
+[[dir]]
+path = "texts/"
+extensions = ["mf2"]
+
+[[dir]]
+path = ".github/workflows/"
+extensions = ["yml", "yaml"]
+
+[[dir]]
+path = "icons/"
+
+[[dir]]
+path = "sample-data/"
+
+[[dir]]
+path = "packaging/"
+
+[[dir]]
+path = "docs/"

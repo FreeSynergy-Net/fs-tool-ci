@@ -1,0 +1,251 @@
+# data/security-list.toml: the ONE list of what is security-relevant in the org. Owned by the advisors (changed only with rows of two).
+# User decision 23.12.2026 (CUT-release-lines §17, recorded at its end): a LIBRARY release waits for the human `release-signing`
+# approval only when it touches a security-listed crate; every other library release goes through automatically. Programs keep
+# their approval as today.
+#
+# What is in the file NOW: the [approval] rules and the [org-rule] (the repos that need an explicit preapproval entry; moved here from
+# .fs/preapproved.toml in the commit where the preapproval reader started to read it from here). [modules] (the module names only
+# their own package may claim) moves here with the Catalog check (card M3): no fact is ever in two places.
+# Changed ONLY in a commit with rows of two advisors (changed_by names them; the text is a check, the rows are the floor).
+# A name can be added by anyone's proposal; REMOVING a name is a security change of the release path.
+
+changed_by = "Advisor1 + Advisor3 + Advisor4, rows in fable/release/VERDICTS-2026-12-09.md, 24.12.2026"
+
+# RELEASE APPROVAL (libraries). The release workflow runs INSIDE the repo, so the repo is a fact, not a claim (advisors 22.12.2026):
+#    a repo rule lists every publishable crate of that repo, so a new crate in a listed repo is listed at birth (stricter yes, weaker
+#    never). Pointer crates live in their target's repo and are covered by it. If ANY changed crate of the tag is listed, the finalize job
+#    runs in the `release-signing` environment (human click); else it runs without. A crate never released before counts as changed.
+#    Floors in code: an unreadable or empty list = every library release waits (fail closed, with a kit row); REMOVING an entry needs rows
+#    of two advisors (the one-sentence `reason` is a check, not the floor). The fs-kernel- prefix is NOT here (every kernel release would
+#    wait for a click): only the explicit kernel repos below. Not listed on purpose: fs-kernel-components, fs-kernel-forms, sheet modules
+#    and programs (data packages, never in the registry), legacy program repos (the org rule keeps them against name squatting).
+
+[[approval.prefix]]
+name = "fs-signing-"
+reason = "Signing: what makes a release or a message authentic."
+[[approval.prefix]]
+name = "fs-connection-"
+reason = "Connection adapters hold the credentials of foreign services (mail, chat, web)."
+[[approval.prefix]]
+name = "fs-os-sandbox-"
+reason = "The sandbox of a process: a hole here lets a module out."
+[[approval.prefix]]
+name = "fs-service-"
+reason = "Service packages start foreign services (identity provider, proxy, chat server) with our settings."
+[[approval.prefix]]
+name = "fs-git-host-"
+reason = "The git host adapters can write to our repositories and tags."
+
+[[approval.crate]]
+name = "fs-lib-signature"
+reason = "Verifies signatures of releases and catalogs."
+[[approval.crate]]
+name = "fs-lib-tuf"
+reason = "Update metadata (TUF): decides which updates a machine accepts."
+
+[[approval.crate]]
+name = "fs-connection-mcp"
+reason = "The MCP bridge is human-only (CLAUDE.md section 4); listed by name so that dropping the prefix later cannot drop it."
+
+[[approval.repo]]
+name = "fs-kernel-rpc"
+reason = "The door: caller identity, permission checks, the socket and the trusted-path check (fs-rpc, fs-trusted-path, fs-record-words)."
+[[approval.repo]]
+name = "fs-kernel-objects"
+reason = "The object store and its encryption: a wrong release can leak or corrupt every module's data."
+[[approval.repo]]
+name = "fs-kernel-interfaces"
+reason = "The contracts of the door, the guard, the vault and the connections: one tag is one click."
+[[approval.repo]]
+name = "fs-kernel-types"
+reason = "The shared value types (Secret, SecretId, PersonRef): a wrong release changes what every secret and identity looks like."
+[[approval.repo]]
+name = "fs-kernel-object-host"
+reason = "Owned parts, purge and the store host: where a forgotten value must really be gone."
+[[approval.repo]]
+name = "fs-kernel-starter"
+reason = "Starts processes: what a module may run as."
+[[approval.repo]]
+name = "fs-kernel-settings"
+reason = "The settings rules: write rules, locks, profiles and access of every program (security class)."
+[[approval.repo]]
+name = "fs-lib-source-graph"
+reason = "It reads files from a project that may come from anywhere (Cargo.toml, rustdoc JSON) and the answer is shown to people: parsing untrusted input (security class)."
+[[approval.repo]]
+name = "fs-module-vault"
+reason = "The vault: secrets, the presence proof, the lease (every crate of the repo, including the store key)."
+[[approval.repo]]
+name = "fs-module-person"
+reason = "Who a person is (one person = one account): identity and consent data."
+[[approval.repo]]
+name = "fs-module-group"
+reason = "Groups and rights: who may do what."
+[[approval.repo]]
+name = "fs-module-access"
+reason = "Access decisions of the modules."
+[[approval.repo]]
+name = "fs-module-guard"
+reason = "The AI guard: what an AI seat may do; a weaker release lets an AI act without the person."
+[[approval.repo]]
+name = "fs-module-message"
+reason = "Messages and the guard hooks (the contract fs-module-message-contract is the guard's only way in)."
+[[approval.repo]]
+name = "fs-module-capture"
+reason = "Camera, microphone and screen: human-started only, never by an AI."
+[[approval.repo]]
+name = "fs-module-files"
+reason = "File access and the folders a module may reach."
+[[approval.repo]]
+name = "fs-module-connection"
+reason = "The connections base: how credentials are used for foreign services."
+[[approval.repo]]
+name = "fs-module-donation"
+reason = "Money-related records and trust of givers."
+[[approval.repo]]
+name = "fs-module-workflow"
+reason = "The runner and its client hand out run permits and run handles: door content."
+[[approval.repo]]
+name = "fs-lib-tally"
+reason = "Vote counting: vote integrity."
+[[approval.repo]]
+name = "fs-lib-ballot"
+reason = "Ballots: vote integrity."
+[[approval.repo]]
+name = "fs-module-survey"
+reason = "Anonymous answers and special-category data."
+
+[[approval.repo]]
+name = "fs-lib-git"
+reason = "The git facts the release flow decides on."
+
+[[approval.repo]]
+name = "fs-module-git"
+reason = "Starts the git process and leases a token to a git host."
+
+[[approval.repo]]
+name = "fs-format-zip"
+reason = "Reads archives from strangers (zip-slip, bombs)."
+
+[[approval.repo]]
+name = "fs-format-targz"
+reason = "Reads and writes tar.gz from strangers (path escape, links, devices)."
+
+[[approval.repo]]
+name = "fs-format-rpm"
+reason = "Reads and writes rpm packages: what an install runs as root."
+
+[[approval.repo]]
+name = "fs-format-deb"
+reason = "Reads and writes deb packages: what an install runs as root."
+
+[[approval.repo]]
+name = "fs-format-msi"
+reason = "Reads and writes Windows installer packages: what an install runs as admin."
+
+[[approval.repo]]
+name = "fs-format-serverless-workflow"
+reason = "Workflow files load behaviour."
+
+[[approval.repo]]
+name = "fs-format-workflow-short"
+reason = "Workflow files load behaviour."
+
+[[approval.repo]]
+name = "fs-format-mime"
+reason = "Parses mail from strangers."
+
+[[approval.repo]]
+name = "fs-format-icalendar"
+reason = "Invitations arrive from strangers."
+
+[[approval.repo]]
+name = "fs-format-jscalendar"
+reason = "Invitations arrive from strangers."
+
+[[approval.repo]]
+name = "fs-format-jscontact"
+reason = "Contact cards arrive from strangers."
+
+[[approval.repo]]
+name = "fs-format-svg"
+reason = "Pictures from strangers can carry script and external references."
+
+[[approval.repo]]
+name = "fs-lib-formats"
+reason = "Holds Merge, the only writer of the format graph."
+
+[[approval.repo]]
+name = "fs-os-linux"
+reason = "The Linux family of the OS root: what a package kind runs as root."
+
+[[approval.repo]]
+name = "fs-os-windows"
+reason = "The Windows family of the OS root: what a package kind runs as admin."
+
+[[approval.repo]]
+name = "fs-os-unix"
+reason = "The shared Unix family code of the OS root, until its last release is gone."
+
+[[approval.repo]]
+name = "fs-lib-system-program"
+reason = "Starts the system programs of the OS root."
+
+[[approval.repo]]
+name = "fs-lib-package-command"
+reason = "Builds the package commands that elevated tools run, until its last release is gone."
+
+[[approval.repo]]
+name = "fs-module-packages"
+reason = "Installs and removes packages on the machine."
+
+[[approval.repo]]
+name = "fs-os-rpm"
+reason = "Runs the rpm tools as root, until its last release is gone."
+
+[[approval.repo]]
+name = "fs-os-deb"
+reason = "Runs the deb tools as root, until its last release is gone."
+
+[[approval.repo]]
+name = "fs-os-targz"
+reason = "Unpacks archives onto the machine, until its last release is gone."
+
+[[approval.repo]]
+name = "fs-lib-archive-guard"
+reason = "Reads archives from strangers (becomes fs-format-zip), until its last release is gone."
+
+[[approval.repo]]
+name = "fs-lib-package-spec"
+reason = "Its floors (install roots allow-list, modes, links, word floor) decide what installs as root."
+
+[[approval.repo]]
+name = "fs-tool-ci"
+reason = "fs-tool-ci holds the release/sign actions, build_pins and the attested release workflow of every tool-made release (signing-critical, the CI half of the split fs-tool-release); until review depth's tool_repo is a list it is covered by this line."
+
+[[approval.repo]]
+name = "fs-tool-capture"
+reason = "Reads screens (captures what a person sees)."
+
+[[approval.repo]]
+name = "fs-tool-tuf-publish"
+reason = "Signs TUF metadata (renamed to fs-signing-tuf later)."
+
+[[approval.repo]]
+name = "fs-lib-identity"
+reason = "Who a person is: the identity facts access decisions rest on."
+
+[[approval.crate]]
+name = "fs-components-security"
+reason = "The only widgets that show sensitive and secret fields (replay never records them)."
+
+[[approval.crate]]
+name = "fs-display-action"
+reason = "The ActionStarter adapter: decides what a click may write; its heads are security class."
+
+# fs-tool-release goes into [approval] in the same commit in which any of its crates (for example fs-index-gen) enters the registry; while it is pinned by SHA only it stays out.
+
+# 2. ORG RULE (moved here unchanged from .fs/preapproved.toml [org-rule]; the preapproval reader reads this table).
+[org-rule]
+except_prefixes = ["fs-kernel-", "fs-signing-", "fs-lib-signature", "fs-lib-tuf", "fs-os-sandbox-", "fs-connection-", "fs-service-", "fs-git-host-"]
+except_names = ["fs-tool-release", "fs-crates", "Catalog", "fs-module-vault", "fs-module-access", "fs-module-guard", "fs-module-group", "fs-module-donation",
+  "fs-module-connection", "fs-module-person", "fs-module-files", "fs-module-message", "fs-module-capture", "fs-lib-identity", "fs-service-kanidm", "fs-vaults", "fs-capture", "fs-tool-capture"]

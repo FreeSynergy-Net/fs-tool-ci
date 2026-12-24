@@ -1,0 +1,40 @@
+name: library-plan
+description: "Library release (R1): builds the pinned tool, refuses a repo without a tracked Cargo.lock, and prints the plan of the workspace: the publishable crates (publish != false), the excluded ones and which crate is security-listed (data/security-list.toml of the tool at the action's own ref, never of the caller repo; unreadable or empty = all listed). No secret, no token."
+inputs:
+  workspace: { description: "Directory of the Cargo workspace (the tag checkout)", default: "." }
+  tag: { description: "The release tag (from the plan job); every planned crate must be at exactly this version", required: true }
+  crates: { description: "Optional comma separated crate names; each is checked against cargo metadata of the tag and refused unless it is a publishable crate", default: "" }
+outputs:
+  plan: { description: "JSON {crates:[{name,version,listed}], excluded:[name]}", value: "${{ steps.plan.outputs.plan }}" }
+  tool: { description: "Path of fs-crate-index", value: "${{ steps.base.outputs.tool }}" }
+  semver-checks: { description: "Path of cargo-semver-checks", value: "${{ steps.base.outputs.semver-checks }}" }
+runs:
+  using: composite
+  steps:
+    # the one place that installs the pinned cargo-semver-checks and builds fs-crate-index (no package given: nothing is checked here)
+    # by PATH from GITHUB_ACTION_PATH, never `uses: ...@<ref>` (lint: a composite action must not name fs-tool-release by ref): the same two things semver-baseline's `prep` step does when no package is given
+    - id: base
+      shell: bash
+      run: |
+        set -euo pipefail
+        semver_bin="$("$GITHUB_ACTION_PATH/../semver-baseline/install-semver-checks.sh" "$RUNNER_TEMP/semver-bin")"
+        B_REV="$(sed -nE 's/^rev = "([0-9a-f]{40})"$/\1/p' "$GITHUB_ACTION_PATH/../../data/b-pin.toml")"
+        [[ "$B_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::data/b-pin.toml holds no full 40-hex rev"; exit 2; }
+        CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-release --rev "$B_REV" --locked --root "$RUNNER_TEMP/semver-ci-target" fs-crate-index
+        {
+          echo "tool=$RUNNER_TEMP/semver-ci-target/bin/fs-crate-index"
+          echo "semver-checks=$semver_bin"
+        } >> "$GITHUB_OUTPUT"
+    - id: plan
+      shell: bash
+      env:
+        TOOL: ${{ steps.base.outputs.tool }}
+        WORKSPACE: ${{ inputs.workspace }}
+        CRATES: ${{ inputs.crates }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        # GITHUB_ACTION_PATH is inside the checkout of fs-tool-release at the ref this action was called with (not the caller repo); GITHUB_REPOSITORY is the trusted context, never an input
+        plan="$("$TOOL" library-plan --workspace "$WORKSPACE" --listed "$GITHUB_ACTION_PATH/../../data/security-list.toml" --repo "${GITHUB_REPOSITORY#*/}" --tag "$TAG" --only "$CRATES")" || { echo "::error::$plan"; exit 1; }
+        echo "$plan"
+        echo "plan=$plan" >> "$GITHUB_OUTPUT"

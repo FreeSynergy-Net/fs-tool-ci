@@ -1,0 +1,35 @@
+# Profiles of the architecture gate (crate fs-tool-architecture-check). One profile per stage; the code reads only what the active one lists.
+# Shape: name, block = [check ids that turn the run red on a NEW finding], warn = [ids that are only reported]; an id in neither list is off.
+# builds (default false): may a check build the code of the repo under inspection?
+# [profile.allow]: per listed check id the names it excuses (function or parameter name; a trailing `*` is a prefix).
+# Shipped read-only in the pinned binary; the repo under inspection never picks or changes its profile.
+
+# First run over the kernel repos: report only, nothing is red.
+[[profile]]
+name = "report"
+builds = false
+block = []
+warn = ["extends", "kit-run", "bare-primitive", "pattern-line", "one-decision-place", "decision-shape", "hand-record-handler", "kind-in-host", "pointer-crate", "data-source-words", "data-only-crate", "generated-file"]
+
+[profile.allow]
+# values without a meaning of their own. Facts about itself (`is_*`, `has_*`, `contains`) are the rule of the check, not an entry here.
+# `as_str` and `parse` are the exit and entry edge of a text form
+bare-primitive = ["len", "length", "index", "as_str", "parse"]
+# every crate has its own Error, matched where it is shown and where it is mapped; its growth is covered by the ProblemKind
+# registry of the decision standard
+one-decision-place = ["Error"]
+# decision-shape: an answer about the object's own state, no right. By name: own UI state. By place (`..->`): a fact only there.
+decision-shape = [
+    "can_go_back", "can_go_forward", "can_go_up", "can_hide", "can_choose", # own UI state, no rights
+    "records::Records::can_revert->",     # whether the declaration has `revert`: a fact about the command
+    "forms::types::Count::allows->",      # a range check; goes when renamed to `contains`
+    "forms::Count::allows->",             # the same range check, second copy
+]
+
+# The object host (object layer step 1, order 1b): a command key of a kind in host code is red at once; the stock of hand-written
+# record handlers is taken by `report` and may only shrink.
+[[profile]]
+name = "object-host"
+builds = false
+block = ["kind-in-host"]
+warn = ["hand-record-handler", "pattern-line"]

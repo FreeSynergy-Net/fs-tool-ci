@@ -1,0 +1,343 @@
+# Lints fs-release itself: workflow syntax (actionlint, MIT) and shell scripts (shellcheck, GPL-3.0 - used as a CI tool only, never shipped).
+name: lint
+on:
+  # No run on main (CI load paper R1): the landed sha is the one linted green on its branch; the land tool reads that run by sha.
+  push:
+    branches-ignore: [main]
+    tags: ['**']   # a tag run is the check the release waits for (tag-check)
+
+permissions:
+  contents: read
+
+# A newer head of the same ref replaces the queued or running lint of the older head; pull_request is not a trigger (a head would lint twice, landings go by branch push).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        id: actionlint
+        continue-on-error: true
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12 "$RUNNER_TEMP"
+          "$RUNNER_TEMP/actionlint" -color
+      - name: shellcheck
+        id: shellcheck
+        continue-on-error: true
+        run: shellcheck -x -S warning scripts/*.sh scripts/typing-test/*.sh tests/packaging/*.sh tests/typing-test/*.sh tests/module-probe/*.sh tests/data-frontend-probe/*.sh actions/*/*.sh && grep -d skip -slE "^#!(/usr/bin/env |/bin/)(ba)?sh" scripts/* | xargs -r shellcheck -x -S warning
+      - name: pin-refs test
+        id: pinrefs
+        continue-on-error: true
+        run: bash scripts/test_pin_refs.sh
+      - name: registry variable at every tool install (fs-ci, fs-release, fs-blueprint)
+        id: registryenv
+        continue-on-error: true
+        run: bash scripts/registry-env-gate.sh . && bash scripts/test_registry_env_gate.sh
+      - name: python
+        id: python
+        continue-on-error: true
+        run: python3 -I -m py_compile actions/plan/plan.py actions/library-release/notes.py scripts/check-no-pkill scripts/check_lock_sources.py scripts/check_job_status.py scripts/check-mkdocs-quiet scripts/check-signing-env scripts/read-upstream-list scripts/fetch-upstream scripts/filter-new-comments scripts/cascade-state scripts/cascade-plan scripts/cascade-link scripts/cascade-link-done scripts/cascade-foreign-pins scripts/lock-equal scripts/gates-complete scripts/cascade-cycles scripts/check_chk_shape.py scripts/check_run_rules.py scripts/cascade_lib/kgit.py scripts/cascade_lib/kcargo.py scripts/cascade_lib/kio.py scripts/cascade_lib/kwindows.py actions/package-linux/placeholder_icon.py scripts/check_rust_rules.py scripts/typing-test/analyze.py scripts/typing-test/fieldcheck.py scripts/typing-test/stau.py scripts/typing-test/summary.py tests/typing-test/caret.py tests/typing-test/glyphs.py scripts/cascade_lib/part.py
+      - name: Collect the results (every step above ran; the job is red when one was)
+        if: always()
+        env:
+          RESULTS: |
+            actionlint ${{ steps.actionlint.outcome }}
+            shellcheck ${{ steps.shellcheck.outcome }}
+            pinrefs ${{ steps.pinrefs.outcome }}
+            registryenv ${{ steps.registryenv.outcome }}
+            python ${{ steps.python.outcome }}
+        run: |
+          red=0
+          list="$(mktemp)"
+          {
+            echo "### Results of this job (one line per step, none stops the others)"
+            while read -r label outcome; do
+              [ -n "$label" ] || continue
+              echo "- $label: $outcome"
+              case "$outcome" in failure|cancelled) red=1 ;; esac
+            done <<< "$RESULTS"
+          } > "$list"
+          cat "$list"
+          cat "$list" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$red"
+  # Released history is never rewritten: this job needs ALL history and tags (a flat clone is "skipped", rc 2, and the job is red). It exists only in
+  # the CI of fs-release itself: the reusable ci.yml / check.yml run in the CALLING repos, keep their flat clone and do not call this script.
+  changelog-released:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      - name: released CHANGELOG sections equal their tags
+        id: released-changelog-sections
+        continue-on-error: true
+        run: bash scripts/test_changelog_released.sh
+      - name: Collect the results (every step above ran; the job is red when one was)
+        if: always()
+        env:
+          RESULTS: |
+            released-changelog-sections ${{ steps.released-changelog-sections.outcome }}
+        run: |
+          red=0
+          list="$(mktemp)"
+          {
+            echo "### Results of this job (one line per step, none stops the others)"
+            while read -r label outcome; do
+              [ -n "$label" ] || continue
+              echo "- $label: $outcome"
+              case "$outcome" in failure|cancelled) red=1 ;; esac
+            done <<< "$RESULTS"
+          } > "$list"
+          cat "$list"
+          cat "$list" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$red"
+  packaging-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: no composite action calls another fs-release action by a moving ref
+        id: no-composite-action
+        continue-on-error: true
+        run: |
+          # actions/ must not say `uses: FreeSynergy-Net/fs-tool-release/...@<ref>` (a pinned action would pull later main states of the
+          # other one): call the shared script by path from $GITHUB_ACTION_PATH instead. Reusable workflows cannot use `./`
+          # (it means the caller's repo) and are pinned by scripts/pin-refs.sh at release time.
+          if grep -rnE 'uses:[[:space:]]*(FreeSynergy-Net|FreeSynergy)/fs-(tool-)?release/' actions; then echo "::error::composite action refers to fs-release by @ref"; exit 1; fi
+      - name: job status lint (a job below `!cancelled()`/`always()` needs a status function) and its self test
+        id: job-status-lint
+        continue-on-error: true
+        run: |
+          python3 -I scripts/check_job_status.py .
+          bash scripts/test_check_job_status.sh
+      - name: the release waits for the check run of its tag (fake gh; missing, running, red, green, re-run, branch) and sits in plan
+        id: tag-check
+        continue-on-error: true
+        run: bash scripts/test_tag_check.sh
+      - name: pin consistency (one SHA in all internal uses, no @main) and its mutants
+        id: pin-consistency-one
+        continue-on-error: true
+        run: bash scripts/test_pins_consistent.sh
+      - name: README runner self test (stub cargo; refused and failing READMEs, CRLF, stdin, hidden failures)
+        id: readme-runner-self
+        continue-on-error: true
+        run: bash scripts/test_readme_run.sh
+      - name: release plan probe step of check.yml self test (fixture workspaces, the real plan.py; the fs-forms-run case; mutants)
+        id: plan-probe-step
+        continue-on-error: true
+        run: bash scripts/test_plan_probe_step.sh
+      - name: data mode of the gates self test (repo without Cargo.toml, Cargo gates omitted and said so, Cargo repo unchanged, mutants)
+        id: gates-data-mode
+        continue-on-error: true
+        run: bash scripts/test_gates_data_mode.sh
+      - name: docs-only mode of the gates self test (repo with only text, Cargo gates omitted and said so; code without a root Cargo.toml red; gained Cargo.toml = full gates; mutants)
+        id: gates-docs-only
+        continue-on-error: true
+        run: bash scripts/test_gates_docs_only.sh
+      - name: light gate of the semver check self test (checklist-only head = true, also from a depth-1 clone; code commit then checklist commit = false)
+        id: semver-light
+        continue-on-error: true
+        run: bash scripts/test_semver_light.sh
+      - name: Self test of the tag run rule of the semver baseline
+        run: bash scripts/test_semver_tagref.sh
+      - name: library mode of the gates self test (no tracked Cargo.lock means no --locked and step sources; lock committed or a program keeps --locked; mutants)
+        id: gates-library-mode
+        continue-on-error: true
+        run: bash scripts/test_gates_library_mode.sh
+      - name: changed-crates test scope self test (fixture workspace, gates.sh with stub cargo; mutants)
+        id: affected-crates
+        continue-on-error: true
+        run: bash scripts/test_affected_crates.sh
+      - name: topmost CHANGELOG section (Unreleased or the crate version, no date, not empty) and its mutants
+        id: topmost-changelog-section
+        continue-on-error: true
+        run: bash scripts/test_changelog_top.sh
+      - name: signing setup script self test (mock gh, mutants)
+        id: signing-setup-script
+        continue-on-error: true
+        run: bash scripts/test_set_signing_secrets.sh
+      - name: lock check self test (one source per library in a Cargo.lock)
+        id: lock-check-self
+        continue-on-error: true
+        run: bash scripts/test_check_lock_sources.sh
+      - name: set_components_tag self test (fs-types stays out of the fs-interfaces lift, --move, mutants)
+        id: set-components-tag
+        continue-on-error: true
+        run: bash scripts/test_set_components_tag.sh
+      - name: identity gate self test (CI case, GIT_DIR, identity is the first gate, mutants)
+        id: identity-gate-self
+        continue-on-error: true
+        run: bash scripts/test_identity_check.sh
+      - name: test-env step of check.yml self test (allowlist TEST_*; BASH_FUNC_, SHELLOPTS, PS4, BOM and the rest red; block = script; mutants)
+        id: test-env-step
+        continue-on-error: true
+        run: bash scripts/test_check_test_env.sh
+      - name: apt-packages step of check.yml self test (allowlist of package names; options, paths, = and / red; block = script; mutants)
+        id: apt-packages-step
+        continue-on-error: true
+        run: bash scripts/test_check_apt_packages.sh
+      - name: identity job of check.yml and toolchain pin of setup-rust self test (isolated job, needs, PR head commit, block = script, the toolchain fixed before rust-cache; mutants)
+        id: identity-job
+        continue-on-error: true
+        run: bash scripts/test_check_job_identity.sh
+      - name: gates guard self test (lock, snapshot compare, sweep, mutants)
+        id: gates-guard-self
+        continue-on-error: true
+        run: bash scripts/test_gates_guard.sh
+      - name: gates temp folder self test (own TMPDIR folder per run, removed on ok, red and SIGTERM; sweep; mutant)
+        id: gates-tmp
+        continue-on-error: true
+        run: bash scripts/test_gates_tmp.sh
+      - name: draft-release footer file self test (removed on every exit; stub gh; mutant)
+        id: draft-tmp
+        continue-on-error: true
+        run: bash scripts/test_draft_tmp.sh
+      - name: finalize condition (red additional target does not hold back finalize) and release notes section self test (mutant)
+        id: finalize-condition
+        continue-on-error: true
+        run: bash scripts/test_finalize_condition.sh
+      - name: gates error list and partial check self test (stub cargo; two errors, injection, mutants)
+        id: gates-error-list
+        continue-on-error: true
+        run: bash scripts/test_gates_collect_list.sh
+      - name: licence gate self test (stub cargo-deny, the pinned cargo-deny on an AGPL, an MIT-or-Apache and the exception fixtures exc-ok/exc-red, mutants)
+        id: licence-gate-self
+        continue-on-error: true
+        run: bash scripts/test_licence_gate.sh
+      - name: gates --like-ci and Beleg self test (301-line test file, foreign toolchain, mutants)
+        id: gates-like-ci
+        continue-on-error: true
+        run: bash scripts/test_gates_like_ci.sh
+      - name: CI collecting step self test (runs the step with made-up outcomes; mutants)
+        id: ci-collecting-step
+        continue-on-error: true
+        run: bash scripts/test_ci_collect_step.sh
+      - name: pin-cascade scripts self tests (local bare repos, fake build slot, mutants)
+        id: pin-kaskade-scripts
+        continue-on-error: true
+        run: |
+          bash scripts/test_cascade_plan.sh
+          bash scripts/test_cascade_pins.sh
+          bash scripts/test_cascade_gates.sh
+          bash scripts/test_cascade_cycles.sh
+      - name: packaging tests (plan, package groups, fs-capnpc compatibility)
+        id: packaging-tests-plan
+        continue-on-error: true
+        run: scripts/test-packaging.sh
+      - name: nextest profile input (test-gate.sh --profile; defined, missing = default plus line, refused names; stub cargo)
+        id: nextest-profile
+        continue-on-error: true
+        run: bash scripts/test_nextest_profile.sh
+      - name: typing test, caret and field detection on synthetic pictures
+        id: typing-test-caret
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil
+          tests/typing-test/caret.sh
+          tests/typing-test/glyphs.sh
+          tests/typing-test/runs.sh
+          tests/typing-test/vsession.sh
+      - name: Collect the results (every step above ran; the job is red when one was)
+        if: always()
+        env:
+          RESULTS: |
+            no-composite-action ${{ steps.no-composite-action.outcome }}
+            job-status-lint ${{ steps.job-status-lint.outcome }}
+            tag-check ${{ steps.tag-check.outcome }}
+            pin-consistency-one ${{ steps.pin-consistency-one.outcome }}
+            readme-runner-self ${{ steps.readme-runner-self.outcome }}
+            plan-probe-step ${{ steps.plan-probe-step.outcome }}
+            affected-crates ${{ steps.affected-crates.outcome }}
+            gates-data-mode ${{ steps.gates-data-mode.outcome }}
+            gates-docs-only ${{ steps.gates-docs-only.outcome }}
+            semver-light ${{ steps.semver-light.outcome }}
+            gates-library-mode ${{ steps.gates-library-mode.outcome }}
+            topmost-changelog-section ${{ steps.topmost-changelog-section.outcome }}
+            signing-setup-script ${{ steps.signing-setup-script.outcome }}
+            lock-check-self ${{ steps.lock-check-self.outcome }}
+            set-components-tag ${{ steps.set-components-tag.outcome }}
+            identity-gate-self ${{ steps.identity-gate-self.outcome }}
+            test-env-step ${{ steps.test-env-step.outcome }}
+            apt-packages-step ${{ steps.apt-packages-step.outcome }}
+            identity-job ${{ steps.identity-job.outcome }}
+            gates-guard-self ${{ steps.gates-guard-self.outcome }}
+            gates-tmp ${{ steps.gates-tmp.outcome }}
+            draft-tmp ${{ steps.draft-tmp.outcome }}
+            finalize-condition ${{ steps.finalize-condition.outcome }}
+            gates-error-list ${{ steps.gates-error-list.outcome }}
+            licence-gate-self ${{ steps.licence-gate-self.outcome }}
+            gates-like-ci ${{ steps.gates-like-ci.outcome }}
+            ci-collecting-step ${{ steps.ci-collecting-step.outcome }}
+            pin-kaskade-scripts ${{ steps.pin-kaskade-scripts.outcome }}
+            packaging-tests-plan ${{ steps.packaging-tests-plan.outcome }}
+            nextest-profile ${{ steps.nextest-profile.outcome }}
+            typing-test-caret ${{ steps.typing-test-caret.outcome }}
+        run: |
+          red=0
+          list="$(mktemp)"
+          {
+            echo "### Results of this job (one line per step, none stops the others)"
+            while read -r label outcome; do
+              [ -n "$label" ] || continue
+              echo "- $label: $outcome"
+              case "$outcome" in failure|cancelled) red=1 ;; esac
+            done <<< "$RESULTS"
+          } > "$list"
+          cat "$list"
+          cat "$list" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$red"
+  # Chain gate (Rust: crates/fs-release/src/pin_chain.rs): the code reached through the self-pins equals the code at this head except the pins. Here it only
+  # REPORTS (--melden): after every change of a reached file main is red until the second pin round. It runs HARD (no --melden) before the re-pin wave of
+  # the callers and before the tag (workflow release-flow, step attestation-identitaet). Red = `bash scripts/pin-refs.sh <sha of the head>`, at most 2 rounds.
+  pin-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the pins name commits of the history
+      - uses: FreeSynergy-Net/fs-tool-release/actions/setup-rust@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          toolchain: pinned
+          cache-key: lint-pin-chain
+      - name: chain gate (report only)
+        id: pin-chain
+        continue-on-error: true
+        shell: bash # pipefail: a build error or rc 2 of the tool must not pass as success behind the tee
+        run: cargo run --locked --quiet -p fs-tool-ci -- check-pin-chain --melden | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      - name: source gates (report only, mode warn; W1)
+        id: check-sources
+        continue-on-error: true
+        shell: bash
+        run: cargo run --locked --quiet -p fs-tool-ci -- check-sources . --kind program --mode warn | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      - name: Collect the results (every step above ran; the job is red when one was)
+        if: always()
+        env:
+          RESULTS: |
+            pin-chain ${{ steps.pin-chain.outcome }}
+            check-sources ${{ steps.check-sources.outcome }}
+        run: |
+          red=0
+          list="$(mktemp)"
+          {
+            echo "### Results of this job (one line per step, none stops the others)"
+            while read -r label outcome; do
+              [ -n "$label" ] || continue
+              echo "- $label: $outcome"
+              case "$outcome" in failure|cancelled) red=1 ;; esac
+            done <<< "$RESULTS"
+          } > "$list"
+          cat "$list"
+          cat "$list" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$red"

@@ -1,0 +1,418 @@
+# Reusable check gate for every FreeSynergy Rust repo, meant to run on every push. No secrets (only github.token, for ls-remote in the job identity). Usage: docs/usage.md
+# Stricter than ci.yml (workspace-wide, clippy::pedantic); ci.yml additionally offers MSRV; the licence check (cargo-deny) is the gate `licence` in scripts/gates.sh.
+# The checks and their flags live ONLY in scripts/gates.sh (actions/gates runs it); the toolchain version ONLY in RUST_VERSION.
+name: check
+on:
+  workflow_call:
+    inputs:
+      working-directory: { type: string, default: ".", description: "Directory of the Cargo workspace (and root for the rules checker)" }
+      apt-packages: { type: string, default: "", description: "System packages needed to build/test" }
+      runs-on: { type: string, default: ubuntu-24.04, description: "Runner label" }
+      software-gpu: { type: boolean, default: false, description: "Repos with window tests: installs lavapipe (software Vulkan adapter) and the fonts the tests need; merged with apt-packages" }
+      # blueprint-rev: empty (the default) = the commit of THIS workflow file (the context `job.workflow_sha` of a reusable workflow is the commit of the called file, read below out of
+      # `toJSON(job)`): a caller that pins `check.yml@v0.0.18` builds the command from the tag commit itself, so the command always fits the tag and no SHA has to stand in the file
+      # (the tag commit cannot name itself). A full commit SHA given here wins. Never a branch or a tag name.
+      blueprint-rev: { type: string, default: "", description: "Commit of fs-release the command `fs-blueprint` is built from: a full SHA, or empty = the commit of this workflow file (for a caller pinned to a tag: the tag commit)" }
+      neutral: { type: string, default: "warn", description: "Neutral check (G2): off = not run; warn = `fs-neutral-check` runs (toolkit names, types, units in schema, forms and block files; Blinc in the Cargo graph when the repo has `[neutral] blinc-crates` in .fs-rules.toml) and shows its findings (the job stays green); block = a finding fails the job. Built from `blueprint-rev`" }
+      full: { type: boolean, default: false, description: "On branches unreviewed/* the test gate runs only the crates changed against main and their dependants; true forces the whole workspace (main and tags always test everything)" }
+      profile: { type: string, default: "", description: "nextest profile of the TEST gate, a name from .config/nextest.toml of the caller. Empty = by ref: tag -> release, every other ref (unreviewed/*, main, workflow_dispatch) -> quick. A profile the caller does not define is said in the log and the default profile (everything) runs, so repos without profiles stay green" }
+      profile_extra: { type: string, default: "", description: "Extra nextest profile run after the first (also-profile). Empty = rotation: main = security; unreviewed/** = picture -> platform -> time by the number n of the commits origin/main..HEAD, profile = list[(n - 1) mod 3], n = 0 = picture (and `security` runs on EVERY unreviewed push, whatever this input says); tags nothing. A name forces that profile, off = none (both ONLY on unreviewed/**: main always runs security, tags none). A profile the caller does not define is skipped with a log line and counts as NOT run (the job summary says so)" }
+      test-env: { type: string, default: "", description: "Environment for the test step, one KEY=VALUE per line (for tests that need a tool the runner lacks and say so)" }
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # N1d: the identity check is its OWN job, before everything of the caller: only the checkout and the check, no input of the caller except runs-on, no setup-rust, no rust-cache, no apt, no cargo,
+  # so no code of the caller (build.rs, a rust-toolchain.toml, a package) has run when it looks. The job `check` needs it. Threat model: docs/usage.md "Threat model of the gates".
+  # The step cannot call scripts/identity-check (a reusable workflow cannot call a script of fs-release): its run block is a COPY of the body of that script, and
+  # scripts/test_check_job_identity.sh fails when the copy differs. The checkout takes the head commit of a pull request (the merge commit of GitHub has the committer GitHub <noreply@github.com>).
+  identity:
+    runs-on: ${{ inputs.runs-on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Identity (author and committer of origin/main..HEAD, or of all commits when the remote has no main)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash {0}
+        run: |
+          set -uo pipefail
+          root="${1:-.}"
+          default_id=support@freesynergy.net
+          # CI case: GITHUB_ACTIONS (protected in Actions) or CI (settable by a caller through test-env) set and not "false", any case
+          ci=0; for v in "${CI:-}" "${GITHUB_ACTIONS:-}"; do case "${v,,}" in ""|false|0) ;; *) ci=1 ;; esac; done
+          if [ "$ci" = 1 ]; then
+            for v in GIT_DIR GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE; do
+              if [ -n "${!v:-}" ]; then echo "identity FAILED: in CI $v must not be set (it would point git at another repo)" >&2; exit 1; fi
+            done
+            if { [ -n "${FS_IDENTITY_BASE:-}" ] && [ "$FS_IDENTITY_BASE" != origin/main ]; } || { [ -n "${FS_ALLOWED_IDENTITY:-}" ] && [ "$FS_ALLOWED_IDENTITY" != "$default_id" ]; }; then
+              echo "identity FAILED: in CI (CI or GITHUB_ACTIONS set) FS_IDENTITY_BASE and FS_ALLOWED_IDENTITY from the environment must not loosen the gate (only origin/main and the fixed identity count)" >&2
+              exit 1
+            fi
+            allowed="$default_id"
+          else
+            allowed="${FS_ALLOWED_IDENTITY:-$default_id}"
+          fi
+          cd "$root" || exit 2
+          base="${2:-$(git config --local --get freesynergy.identity-test-base 2>/dev/null)}"
+          if [ -z "$base" ]; then
+            if [ "$ci" = 1 ]; then base=origin/main; else base="${FS_IDENTITY_BASE:-origin/main}"; fi
+          fi
+          # --no-replace-objects: a local `git replace` must not show another commit than the real one
+          g() { git --no-replace-objects "$@"; }
+          range_base="$base.."
+          if ! g rev-parse --verify -q "$base^{commit}" >/dev/null; then
+            # Decision 9f: ONLY the case "main does not exist on the remote" is a first check. Every other missing base (another ref, a fetch or network error, a main that exists but was not fetched) is red as before, never skipped.
+            if [ "$base" != origin/main ]; then echo "identity FAILED: base $base not found (fetch it, never skip)" >&2; exit 2; fi
+            # the token goes ONLY to https://github.com/, never to another host (mirror, Codeberg): no header there
+            # the header goes through git env config (GIT_CONFIG_*), never through argv (not readable in /proc/<pid>/cmdline); URL-scoped key; subshell: nothing leaks into later git calls
+            origin="$(git remote get-url origin 2>/dev/null)"
+            (
+              case "$origin" in https://github.com/*) if [ -n "${GH_TOKEN:-}" ]; then hdr="AUTHORIZATION: basic $(printf "x-access-token:%s" "$GH_TOKEN" | base64 -w0)"; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="$hdr"; fi ;; esac
+              GIT_TERMINAL_PROMPT=0 timeout 120 git ls-remote --exit-code origin main >/dev/null 2>&1
+            ); lrc=$?
+            if [ "$lrc" -ne 2 ]; then echo "identity FAILED: base $base not found and the remote did not say that main does not exist (ls-remote rc $lrc; fetch it, never skip)" >&2; exit 2; fi
+            [ "$(g rev-parse --is-shallow-repository)" = false ] || { echo "identity FAILED: no main and the clone is shallow, the root commit is not known (fetch-depth 0, never skip)" >&2; exit 2; }
+            [ -n "$(g rev-list --max-parents=0 HEAD)" ] || { echo "identity FAILED: no main and no root commit of the branch found (never skip)" >&2; exit 2; }
+            range_base=""
+            echo "identity NOTICE: kein main: Erstpruefung (main does not exist on the remote; ALL commits of the branch from its root commit are checked)"
+            [ "$ci" = 1 ] && echo "::notice::identity: kein main: Erstpruefung (all commits of the branch are checked)"
+          fi
+          # Fields are separated by TAB (%x09), never by blank: an address with a blank must not shift the fields. A TAB or line break inside an address changes the line or field count: red as well.
+          # pull_request in CI: the checkout may be the merge commit of GitHub (committer GitHub); then (only if HEAD is GITHUB_SHA, the merge commit of GitHub) the tip is the PR head, its 2nd parent, the same range as the job identity
+          tip=HEAD; if [ "$ci" = 1 ] && [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "$(g rev-parse HEAD)" = "${GITHUB_SHA:-}" ] && g rev-parse --verify -q 'HEAD^2^{commit}' >/dev/null; then tip='HEAD^2'; fi
+          hits="$(g log --format='%h%x09%ae%x09%ce' "${range_base}$tip")" || exit 2
+          n="$(g rev-list --count "${range_base}$tip")" || exit 2
+          bad="$(awk -F'\t' -v ok="$allowed" 'NF != 3 || $2 != ok || $3 != ok { print $1 }' <<<"$hits")"
+          [ "$(grep -c . <<<"$hits")" -eq "$n" ] || bad="$bad count-mismatch"
+          if [ -n "$bad" ]; then
+            echo "identity FAILED: commits with author or committer other than FS_ALLOWED_IDENTITY: $(tr '\n' ' ' <<<"$bad")" >&2
+            echo "rewrite the branch as a NEW branch -rN with an equal tree (workflow branch-rewrite), never main or a public tag" >&2
+            exit 1
+          fi
+          echo "identity ok: $(grep -c . <<<"$hits") commit(s) in ${range_base:-(root of the branch)..}$tip, author and committer = FS_ALLOWED_IDENTITY"
+  # Gate `program-code` (a program repo holds no code, CLAUDE.md section 12), its OWN job like `identity`: no input of the caller can loosen it (a repo that is not in the list of fs-release is blocked at once, a listed one is held to its numbers).
+  # The command and the list come from the revision of THIS workflow file (`job.workflow_sha`), never from the caller; the install runs before the checkout. A repo that is no program is green with the line `not a program`.
+  # Self test: crates/fs-release/tests/workflows_program_code.rs.
+  program-code:
+    runs-on: ${{ inputs.runs-on }}
+    env:
+      REPO_ID: ${{ github.repository_id }}
+      REPO: ${{ github.repository }}
+    steps:
+      # M1 (review): the command is installed BEFORE the checkout, from the runner temp folder, with the pinned toolchain (RUST_VERSION of fs-release, fixed by the environment through setup-rust, which beats any toolchain file): no file of the caller can steer rustup or cargo.
+      - uses: FreeSynergy-Net/fs-tool-release/actions/setup-rust@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          toolchain: pinned
+          cache: "false"
+      - name: Install fs-ci at the revision of this workflow file
+        working-directory: ${{ runner.temp }}
+        env:
+          JOB: ${{ toJSON(job) }}
+        run: |
+          REV="$(printf '%s' "$JOB" | jq -r 'select(.workflow_repository == "FreeSynergy/fs-release" or .workflow_repository == "FreeSynergy-Net/fs-tool-ci") | .workflow_sha // empty')"
+          [[ "$REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::program-code runs only from a workflow file of fs-release (job.workflow_sha is not a full commit SHA)"; exit 2; }
+          CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-ci --rev "$REV" --locked --root "$RUNNER_TEMP/fspc" fs-tool-ci
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Program code (fs-release check-program-code)
+        run: '"$RUNNER_TEMP/fspc/bin/fs-ci" check-program-code . --repo-id "$REPO_ID" --repo "$REPO"'
+  check:
+    runs-on: ${{ inputs.runs-on }}
+    needs: identity
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the identity gate (scripts/identity-check) reads origin/main..HEAD
+      # N1d, way 2: the words of apt-packages go to `apt-get install` unquoted; ALLOWLIST (package names only, no option, no path, no = or /). The block is a copy of the body of
+      # scripts/check-apt-packages; scripts/test_check_apt_packages.sh runs THIS block and fails when the copy differs
+      - name: Package names (allowlist)
+        if: inputs.apt-packages != ''
+        env:
+          PACKAGES: ${{ inputs.apt-packages }}
+        run: |
+          export LC_ALL=C
+          set -f
+          n=0; bad=""
+          for word in $PACKAGES; do
+            n=$((n + 1))
+            if ! [[ "$word" =~ ^[a-z0-9][a-z0-9+.-]*$ ]]; then bad="$bad $n"; fi
+          done
+          if [ -n "$bad" ]; then
+            echo "::error::apt-packages refused (word(s)$bad): every word must be a package name (lower case letters, digits, + . -, starting with a letter or digit); no options, no paths, no = or /"
+            exit 1
+          fi
+      # CI-Tempo (2): the 9 min of this step in fs-components run 45346575653 were the DOWNLOAD (42 MB at 78 kB/s from the runner mirror); update 31 s, install a few seconds. The .deb files are cached with
+      # actions/cache (own directory, `Dir::Cache::archives`), key = runner label + sorted package list + ISO week (a weekly refresh, so cached versions never age far from the mirror). apt still resolves
+      # and verifies everything (hashes from the package lists), so a stale cache can only cost a download, never install a wrong file. The package names passed the allowlist step above.
+      - name: System packages (list and cache key)
+        id: apt-list
+        if: inputs.apt-packages != '' || inputs.software-gpu
+        env:
+          PACKAGES: ${{ inputs.apt-packages }}
+          SOFTWARE_GPU: ${{ inputs.software-gpu }}
+          RUNS_ON: ${{ inputs.runs-on }}
+        run: |
+          if [ "$SOFTWARE_GPU" = "true" ]; then
+            PACKAGES="$PACKAGES mesa-vulkan-drivers libvulkan1 fonts-dejavu-core fonts-noto-core"
+          fi
+          # one list, every package once, sorted (apt-packages and software-gpu may name the same one; the order must not change the key)
+          # shellcheck disable=SC2086
+          PACKAGES=$(printf '%s\n' $PACKAGES | LC_ALL=C sort -u | tr '\n' ' ')
+          echo "packages=$PACKAGES" >> "$GITHUB_OUTPUT"
+          echo "key=apt-debs-$(printf '%s|%s' "$RUNS_ON" "$PACKAGES" | sha256sum | cut -c1-32)-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: System packages (cache of the .deb files)
+        id: apt-cache
+        if: inputs.apt-packages != '' || inputs.software-gpu
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: ${{ runner.temp }}/apt-archives/*.deb
+          key: ${{ steps.apt-list.outputs.key }}
+      - name: System packages
+        if: inputs.apt-packages != '' || inputs.software-gpu
+        env:
+          PACKAGES: ${{ steps.apt-list.outputs.packages }}
+          CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
+          ARCHIVES: ${{ runner.temp }}/apt-archives
+        run: |
+          mkdir -p "$ARCHIVES"
+          # Always update first: the package lists of the runner image are stale (probe run 45531413030: a cache hit WITHOUT update failed with 404 on a mesa file the mirror no longer has). The update is the small
+          # part (index files, ~30 s); the cached .deb files of the same versions save the big part, the download.
+          echo "System packages: cache of the .deb files hit: $CACHE_HIT"
+          sudo apt-get update
+          # shellcheck disable=SC2086
+          sudo apt-get install -y --no-install-recommends -o "Dir::Cache::archives=$ARCHIVES" $PACKAGES
+          # the cache step (a post step as the runner user) must be able to read what apt wrote
+          sudo chmod -R a+rX "$ARCHIVES"
+      - uses: FreeSynergy-Net/fs-tool-release/actions/setup-rust@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          toolchain: pinned
+          components: rustfmt,clippy
+          working-directory: ${{ inputs.working-directory }}
+          cache-key: check
+      - name: Test environment
+        if: inputs.test-env != ''
+        env:
+          TEST_ENV: ${{ inputs.test-env }}
+        # N1a/N1b: ALLOWLIST. Every line of test-env must be TEST_<NAME>=<value> (bytes, LC_ALL=C); one other line is red and nothing is written. The block below is a copy of the body of
+        # scripts/check-test-env (a reusable workflow cannot call a script of fs-release); scripts/test_check_test_env.sh runs THIS block and fails when the copy differs from the script
+        run: |
+          export LC_ALL=C
+          n=0; bad=""
+          while IFS= read -r line || [ -n "$line" ]; do
+            n=$((n + 1))
+            if [ -z "$line" ]; then continue; fi
+            if ! [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || ! [[ "$line" =~ ^TEST_[A-Za-z0-9_]+= ]]; then bad="$bad $n"; fi
+          done <<< "$TEST_ENV"
+          if [ -n "$bad" ]; then
+            echo "::error::test-env refused (line(s)$bad): every line must be TEST_<NAME>=<value> (letters, digits, underscore; nothing else, no BOM, no blank before the name, no <<); nothing was written"
+            exit 1
+          fi
+          printf '%s\n' "$TEST_ENV" >> "$GITHUB_ENV"
+      # CI cost: on a branch `unreviewed/*` the TEST and CLIPPY gates run only the crates that changed against main and their dependants (scripts/affected_crates.py, via the gates input diff-base);
+      # fmt, rules, lock and files stay on the whole workspace. main, tags and every other ref test everything; so does `full: true`. The base is the merge base with origin/main, not the
+      # previous push, so a crate whose tests failed earlier is never skipped by a later green push. When main cannot be fetched the gates test everything.
+      - name: Fetch main for the changed-crates diff (unreviewed/* branches only)
+        if: ${{ !inputs.full && startsWith(github.ref, 'refs/heads/unreviewed/') }}
+        run: git fetch --no-tags --unshallow origin '+refs/heads/main:refs/remotes/origin/main' || git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main' || echo "::warning::main could not be fetched, the gates test the whole workspace"
+      # [TESTPROFILE-REIHUM] extra nextest profile of a push (main = security as before; unreviewed/** = rotation picture -> platform -> time by the number n of the commits origin/main..HEAD)
+      # (the branch, not the push number: a push without new commits runs the same profile), profile = list[(n - 1) mod 3], n = 0 -> picture; the input `profile_extra` forces a name or `off`. Tags: nothing new.
+      # `security` is NOT part of the rotation: every push on `unreviewed/**` runs it (gates input land-profiles, crates changed since `base` = merge base with main), so a head that is green on its
+      # branch cannot turn red on main in a security test (occasion: rpc 48b58bbb). No merge base = empty `base` = the whole workspace.
+      # Self test: crates/fs-release/tests/check_yml_rotation.rs (it runs this block).
+      - name: Profile rotation (extra profile of this push)
+        id: rotation
+        env:
+          FORCED: ${{ inputs.profile_extra }}
+          REF: ${{ github.ref }}
+        run: |
+          extra=""; n=-; base=""
+          if [ "$REF" = refs/heads/main ]; then extra=security
+          elif [[ "$REF" == refs/heads/unreviewed/* ]]; then
+            base="$(git merge-base origin/main HEAD 2>/dev/null)" || base=""
+            if [ -z "$FORCED" ]; then
+              n="$(git rev-list --count origin/main..HEAD 2>/dev/null)" || { echo "::warning::origin/main unknown, n=0"; n=0; }
+              list=(picture platform time); extra="${list[$(( n > 0 ? (n - 1) % 3 : 0 ))]}"
+            elif [ "$FORCED" != off ] && [ "$FORCED" != security ]; then extra="$FORCED"; fi
+          fi
+          [[ -z "$extra" || "$extra" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "::error::profile_extra: bad profile name"; exit 1; }
+          printf 'extra=%s\nbase=%s\nline=profile-reihum: %s n=%s\n' "$extra" "$base" "${extra:-none}" "$n" >> "$GITHUB_OUTPUT"
+          echo "profile-reihum: ${extra:-none} n=$n" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      - name: Gates (fmt, clippy pedantic, test, FreeSynergy coding rules - ADR 0043)
+        id: gates-fmt-clippy
+        continue-on-error: true
+        uses: FreeSynergy-Net/fs-tool-release/actions/gates@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          diff-base: ${{ (!inputs.full && startsWith(github.ref, 'refs/heads/unreviewed/')) && 'origin/main' || '' }}
+          profile: ${{ inputs.profile != '' && inputs.profile || (startsWith(github.ref, 'refs/tags/') && 'release' || 'quick') }}
+          also-profile: ${{ steps.rotation.outputs.extra }}
+          # landing head = push on main: picture and platform once more for what changed since the previous main (github.event.before; `full: true` or no push event = the whole workspace); `time` runs on `unreviewed/**` only through the rotation of the step `rotation`, otherwise on a tag / nightly. On `unreviewed/**` the same input carries `picture platform security` (every push, since the merge base): main runs no CI after a fast-forward (CI load paper R1), so a landed sha has run what the main push used to run, until the nightly sweep exists (Advisor3 M2)
+          land-profiles: ${{ github.ref == 'refs/heads/main' && 'picture platform' || startsWith(github.ref, 'refs/heads/unreviewed/') && 'picture platform security' || '' }}
+          land-base: ${{ !inputs.full && (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before || startsWith(github.ref, 'refs/heads/unreviewed/') && steps.rotation.outputs.base) || '' }}
+      # Neutral check (G2): no toolkit (name, type, unit; and, with `[neutral] blinc-crates` in .fs-rules.toml, no Blinc in the Cargo graph of a crate that is not listed) in the contracts and data of the repo.
+      # Same revision rule as the blueprint step: the input `blueprint-rev`, or empty = the commit of THIS workflow file (a caller pinned to a tag builds the tag commit). The small binary `fs-neutral-check`
+      # (not the whole fs-release) is built: same code as `fs-release check-neutral`. A repo without matching files is green. Self test: crates/fs-release/tests/check_yml_neutral.rs.
+      - name: Neutral check (fs-neutral-check)
+        id: neutral-check
+        continue-on-error: true
+        if: inputs.neutral != 'off'
+        env:
+          MODE: ${{ inputs.neutral }}
+          INPUT_REV: ${{ inputs.blueprint-rev }}
+          JOB: ${{ toJSON(job) }}
+        run: |
+          case "$MODE" in warn|block) ;; *) echo "::error::input neutral must be off, warn or block, not $MODE"; exit 2 ;; esac
+          REV="${INPUT_REV:-$(printf '%s' "$JOB" | jq -r 'select(.workflow_repository == "FreeSynergy/fs-release" or .workflow_repository == "FreeSynergy-Net/fs-tool-ci") | .workflow_sha // empty')}"
+          [[ "$REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::input blueprint-rev must be a full commit SHA, or empty when this workflow runs from fs-release"; exit 2; }
+          # a restored cargo cache may hold an OLD copy of the freesynergy index (fs-kernel-registry ^0.7.4 not found, candidates up to 0.6.19): drop it, cargo fetches it fresh
+          rm -rf "${CARGO_HOME:-$HOME/.cargo}"/registry/index "${CARGO_HOME:-$HOME/.cargo}"/registry/cache
+          CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-ci --rev "$REV" --locked --root "$RUNNER_TEMP/fsnc" fs-neutral-check
+          "$RUNNER_TEMP/fsnc/bin/fs-neutral-check" . --mode "$MODE"
+      - name: fs-blueprint (sheet module probe)
+        if: hashFiles('.github/workflows/release.yml') != '' && hashFiles('commands.toml') != '' && hashFiles('Cargo.toml') == ''
+        env:
+          JOB: ${{ toJSON(job) }}
+        run: |
+          REV=$(printf '%s' "$JOB" | python3 -I -c 'import json, sys; j = json.load(sys.stdin); print(j.get("workflow_sha", "") if j.get("workflow_repository") in ("FreeSynergy/fs-release", "FreeSynergy-Net/fs-tool-ci") else "")') || REV=""
+          if ! [[ "$REV" =~ ^[0-9a-f]{40}$ ]]; then echo "::error::cannot read the fs-release commit of this workflow file"; exit 2; fi
+          A_SRC="$RUNNER_TEMP/fs-tool-ci-src"; git init -q "$A_SRC"
+          git -C "$A_SRC" fetch -q --depth 1 https://github.com/FreeSynergy-Net/fs-tool-ci "$REV"
+          B_REV="$(git -C "$A_SRC" show FETCH_HEAD:data/b-pin.toml | sed -nE 's/^rev = "([0-9a-f]{40})"$/\1/p')"
+          [[ "$B_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::data/b-pin.toml holds no full 40-hex rev"; exit 2; }
+          CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-release --rev "$B_REV" --locked --root "$RUNNER_TEMP/fsbp-sheet" fs-blueprint
+          echo "$RUNNER_TEMP/fsbp-sheet/bin" >> "$GITHUB_PATH"
+      - name: Release plan inputs (read from the caller's release.yml)
+        id: release-inputs
+        continue-on-error: true
+        if: hashFiles('.github/workflows/release.yml') != ''
+        env:
+          REPO_ROOT: ${{ github.workspace }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, re, subprocess, sys
+          import yaml
+          DEFAULTS = {"name": "", "binaries": "", "ignore-binaries": "", "cargo-package": "", "working-directory": ".", "features": "", "kind": "cli", "app-id": "", "app-name": "",
+                      "description": "", "linux-targets": "x86_64,aarch64", "windows-targets": "x86_64", "macos": "true", "linux-formats": "", "windows-formats": "", "macos-formats": ""}
+          root, out = os.environ["REPO_ROOT"], os.environ["GITHUB_OUTPUT"]
+          def put(k, v):
+              with open(out, "a", encoding="utf-8") as f:
+                  f.write(f"{k}={v}\n")
+          doc = yaml.safe_load(open(os.path.join(root, ".github/workflows/release.yml"), encoding="utf-8"))
+          # the two known owners of fs-release, exactly (never "any owner"): the old owner stays until part 2 of the address wave is done
+          RELEASE_USES = ("FreeSynergy/fs-release/.github/workflows/release.yml@", "FreeSynergy-Net/fs-tool-release/.github/workflows/release.yml@")
+          calls = [j for j in (doc.get("jobs") or {}).values() if isinstance(j, dict) and str(j.get("uses", "")).startswith(RELEASE_USES)]
+          if not calls:
+              print("::notice::release.yml does not call the fs-release release workflow: no plan probe")
+              put("probe", "false")
+              sys.exit(0)
+          if len(calls) > 1:
+              print("::warning::release.yml calls the release workflow more than once: only the first call is probed")
+          vals = dict(DEFAULTS)
+          for k, v in (calls[0].get("with") or {}).items():
+              if k not in DEFAULTS:
+                  continue
+              vals[k] = ("true" if v else "false") if isinstance(v, bool) else str(v)
+          bad = [k for k, v in vals.items() if "$" + "{{" in v or "\n" in v or "\r" in v]
+          if bad:
+              print(f"::warning::release.yml input(s) {', '.join(bad)} are not plain values: no plan probe")
+              put("probe", "false")
+              sys.exit(0)
+          workdir = os.path.join(root, vals["working-directory"])
+          if vals["kind"] == "data" and os.path.exists(os.path.join(workdir, "Cargo.toml")):
+              # a data release has no cargo build: a Cargo.toml next to kind data is a wrong input (or a wrong kind), red here and not silently ignored
+              print("::error::release.yml says kind data but the repo has a Cargo.toml: a data package has no cargo build (use kind cli, daemon, app, module or library)")
+              sys.exit(1)
+          if vals["kind"] == "data":
+              # kind data (usage.md: no binaries, no cargo build; the tag must equal the blueprint version): the tag is the version of scaffold.toml, no `cargo metadata`; said, never silent
+              import tomllib
+              with open(os.path.join(workdir, "scaffold.toml"), "rb") as f:
+                  tag = "v" + str(tomllib.load(f)["program"]["version"])
+              print(f"::notice::kind data: the cargo part of the plan probe is skipped (no cargo metadata), tag {tag} from scaffold.toml")
+              put("tag", tag)
+          elif vals["kind"] == "module" and not vals["binaries"]:
+              # module data mode (a sheet module): no cargo; ONE answer, the tool's (`fs-blueprint commands --sheet`): its version is the <release> of metainfo.xml, a made-up version never passes
+              r = subprocess.run(["fs-blueprint", "commands", "--sheet", workdir], capture_output=True, text=True, check=False)
+              if r.returncode != 0:
+                  print(f"::error::kind module without binaries is not a usable sheet module: {(r.stdout + r.stderr).strip()}")
+                  sys.exit(1)
+              tag = "v" + json.loads(r.stdout)["version"]
+              print(f"::notice::sheet mode: cargo gates and metadata skipped (kind module without binaries, tag {tag} from metainfo.xml)")
+              with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a", encoding="utf-8") as f:
+                  f.write(f"sheet mode: cargo gates and metadata skipped (commands.toml, no Cargo.toml); tag {tag} from metainfo.xml\n")
+              put("tag", tag)
+          else:
+              pkgs = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=workdir, check=True, capture_output=True, text=True).stdout)["packages"]
+              bins = set(re.split(r"[,\s]+", vals["binaries"]))
+              mine = [p for p in pkgs if not vals["cargo-package"] or p["name"] == vals["cargo-package"]]
+              owners = [p for p in mine if any("bin" in t["kind"] and t["name"] in bins for t in p["targets"])] or mine
+              put("tag", "v" + owners[0]["version"] if owners else "v0.0.0")
+          for k, v in vals.items():
+              put(k, v)
+          put("probe", "true")
+          PY
+      - name: Release plan probe (actions/plan on those inputs; a binary crate that is not packaged and not ignored is red now, not at the tag)
+        id: release-plan-probe
+        continue-on-error: true
+        if: steps.release-inputs.outputs.probe == 'true'
+        uses: FreeSynergy-Net/fs-tool-release/actions/plan@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          tag: ${{ steps.release-inputs.outputs.tag }}
+          name: ${{ steps.release-inputs.outputs.name }}
+          binaries: ${{ steps.release-inputs.outputs.binaries }}
+          ignore-binaries: ${{ steps.release-inputs.outputs.ignore-binaries }}
+          cargo-package: ${{ steps.release-inputs.outputs.cargo-package }}
+          working-directory: ${{ steps.release-inputs.outputs.working-directory }}
+          features: ${{ steps.release-inputs.outputs.features }}
+          kind: ${{ steps.release-inputs.outputs.kind }}
+          app-id: ${{ steps.release-inputs.outputs.app-id }}
+          app-name: ${{ steps.release-inputs.outputs.app-name }}
+          description: ${{ steps.release-inputs.outputs.description }}
+          linux-targets: ${{ steps.release-inputs.outputs.linux-targets }}
+          windows-targets: ${{ steps.release-inputs.outputs.windows-targets }}
+          macos: ${{ steps.release-inputs.outputs.macos }}
+          linux-formats: ${{ steps.release-inputs.outputs.linux-formats }}
+          windows-formats: ${{ steps.release-inputs.outputs.windows-formats }}
+          macos-formats: ${{ steps.release-inputs.outputs.macos-formats }}
+      - name: Collect the results (every step above ran; the job is red when one was)
+        if: always()
+        env:
+          RESULTS: |
+            gates-fmt-clippy ${{ steps.gates-fmt-clippy.outcome }}
+            neutral-check ${{ steps.neutral-check.outcome }}
+            release-inputs ${{ steps.release-inputs.outcome }}
+            release-plan-probe ${{ steps.release-plan-probe.outcome }}
+          ROTATION: ${{ steps.rotation.outputs.line }}
+          ROT_EXTRA: ${{ steps.rotation.outputs.extra }}
+          GATES_OUTCOME: ${{ steps.gates-fmt-clippy.outcome }}
+        run: |
+          red=0
+          list="$(mktemp)"
+          {
+            echo "### Results of this job (one line per step, none stops the others)"
+            while read -r label outcome; do
+              [ -n "$label" ] || continue
+              echo "- $label: $outcome"
+              case "$outcome" in failure|cancelled) red=1 ;; esac
+            done <<< "$RESULTS"
+            echo "- ${ROTATION:-profile-reihum: none}"
+            if [ -n "$ROT_EXTRA" ]; then # a profile the caller does not define is skipped by the gates with a log line: it did NOT run
+              if grep -qE "^[[:space:]]*\[profile\.${ROT_EXTRA}(\.[A-Za-z0-9_-]+)?\][[:space:]]*(#.*)?\$" .config/nextest.toml 2>/dev/null; then echo "- profile-reihum-ergebnis: $ROT_EXTRA defined; gates STEP (all gates, not the profile alone) $GATES_OUTCOME; the profile rc is the log line test gate: second run with profile $ROT_EXTRA: rc="; else echo "- profile-reihum-ergebnis: $ROT_EXTRA nicht-definiert (NOT run, does not count)"; fi
+            fi
+          } > "$list"
+          cat "$list"
+          cat "$list" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$red"

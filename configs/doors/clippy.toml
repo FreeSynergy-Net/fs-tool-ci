@@ -1,0 +1,51 @@
+# THE one list of the guarded doors (gate `doors` of scripts/gates.sh, tool crates/fs-tool-gate-check). Decision a2 D4 (07.12.2026, review PR-3) and OM-16.
+# Read ONLY by the gate (CLIPPY_CONF_DIR); a clippy.toml of a caller repo is not read in that run and cannot add or remove anything here.
+# Every entry must have a forbidden use in tests/fixtures/doors-gate/red (the self test compares the two sets). A path that does not resolve in a real run is RED.
+# NOT guarded (accepted, review a2 07.12.): uses inside fs-settings / fs-interfaces for their own paths (those two ARE the doors, reviewed by hand); tests, examples,
+# build.rs; and every line that is not compiled on Linux: `cfg(windows)` / `cfg(target_os = "macos")` code is UNGUARDED, the gate runs only in the Linux job (card G3).
+# Exceptions are NOT written here: they are listed per repo in allow.toml (an #[allow]/#[expect] in a caller has no effect).
+disallowed-methods = [
+    # the liveness proof of the gate: it never resolves, so every checked crate must report it; keep it
+    { path = "core::fs_doors_canary" },
+    # settings: the in-process doors without a context (use Surface::of(cx) / the instance service with the seat's context)
+    { path = "fs_settings::Settings::save" },
+    { path = "fs_settings::Settings::create_profile" },
+    { path = "fs_settings::Settings::switch_profile" },
+    { path = "fs_settings::Settings::rename_profile" },
+    { path = "fs_settings::Settings::delete_profile" },
+    { path = "fs_settings::Admin::set_default" },
+    { path = "fs_settings::Admin::lock" },
+    { path = "fs_settings::Admin::unlock" },
+    { path = "fs_settings::Surface::own" },
+    # settings: the raw storage ports (a service never serves a storage port raw)
+    { path = "fs_settings::SettingsStore::write" },
+    { path = "fs_settings::SettingsStore::clear" },
+    { path = "fs_settings::SettingsStore::update_index" },
+    { path = "fs_settings::InstanceStore::write_instance" },
+    { path = "fs_settings::InstanceStore::write_lock" },
+    { path = "fs_settings::ProfileRecords::put" },
+    { path = "fs_settings::ProfileRecords::remove" },
+    { path = "fs_settings::ProfileRecords::set_lock" },
+    # the person's own program: only a host of the person builds it
+    { path = "fs_notification::SettingsRemember::new" },
+    { path = "fs_notification::SettingsRemember::acting_as" },
+    # OM-16: only the crates that hold a connection say who sends and under which run (building the context included).
+    # `Connection::default()` cannot be listed (derived trait method); it is harmless alone, tying a context to it needs `Context::over`.
+    { path = "fs_interfaces::module::Context::from_connection" },
+    { path = "fs_interfaces::module::Context::over" },
+    { path = "fs_interfaces::module::Connection::new" },
+    { path = "fs_interfaces::module::Context::in_run" },
+    { path = "fs_interfaces::object::Command::stamped_by_connection" },
+    { path = "fs_interfaces::object::Command::stamped_by_run" },
+    # G-3: which program sends. Only the door that holds the connection says it; without it a context is read only.
+    { path = "fs_interfaces::module::Context::of_program" },
+    # L5-P1 (review MUST-2): the module seat. Only the door that holds the connection proves which module sends; a module that makes its own seat
+    # (or turns a context into one) forges the proof. The type itself checks nothing, so this list is its protection.
+    { path = "fs_interfaces::module::ModuleSeat::verified_by_door" },
+    { path = "fs_interfaces::module::Context::as_module_seat" },
+    # IB-1 (W-2): who did a change. Only the change values of the service kit build it, from the stamp; a module that builds its own can write another
+    # person into its change feed. Its fields are private and it has no `Default` since fs-interfaces 0.6.0 (IB-1b): this is the only way to make one.
+    { path = "fs_interfaces::module::Origin::new" },
+]
+# NOT listed, on purpose: `Context::with_claimed` (what a program says about itself, never a right) and `Trail::from_frames` (stated honest limit: the
+# trail guards mistakes, not attackers). `Context` has no field rule: its fields are private since fs-interfaces 0.6.0 (IB-1).

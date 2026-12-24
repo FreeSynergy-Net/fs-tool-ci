@@ -1,0 +1,121 @@
+# Internal: Windows zip / msi / exe, unsigned (SignPath later).
+name: _release-windows
+on:
+  workflow_call:
+    inputs:
+      plan: { type: string, required: true }
+      smoke: { type: boolean, default: true }
+      smoke-args: { type: string, default: "--version" }
+      smoke-args-zip: { type: string, default: "--version", description: "Arguments of the start test of the ZIP only: the portable zip is a bare binary and carries no description files, so a check of the shipped files (--check-shipped) belongs to the other formats" }
+      # Real start of the unpacked zip (empty = skipped): arguments for the first binary, run from the caller's checkout; `{picture}` stands for the picture file,
+      # e.g. `--description tests/data/fs-tasks --sample-data --picture {picture}`. Must exit 0 and leave a PNG larger than smoke-start-min-bytes.
+      smoke-start-args: { type: string, default: "" }
+      smoke-start-env: { type: string, default: "" } # lines KEY=VALUE for the real start only
+      smoke-start-timeout: { type: number, default: 120 }
+      smoke-start-min-bytes: { type: number, default: 1000 }
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: windows ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.plan).windows_matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: FreeSynergy-Net/fs-tool-release/actions/setup-rust@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          toolchain: pinned
+          targets: ${{ matrix.triple }}
+          working-directory: ${{ fromJSON(inputs.plan).workdir }}
+          cache-key: release-${{ matrix.arch }}
+          cache: ${{ (fromJSON(inputs.plan).kind == 'data' || fromJSON(inputs.plan).sheet == true) && 'false' || 'true' }} # kind data has no Cargo.toml: nothing for rust-cache to read
+      # kind app/cli/daemon: cargo-wix builds the MSI. kind module/data: candle + light from the WiX 3 of the runner image (no cargo-wix).
+      - if: contains(fromJSON(inputs.plan).windows_formats, 'msi') && matrix.arch == 'x86_64' && !contains(fromJSON('["module","data"]'), fromJSON(inputs.plan).kind)
+        uses: FreeSynergy-Net/fs-tool-release/actions/install-tools@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          tools: cargo-wix@0.3.9
+      # `fs-blueprint package msi` makes the WiX source (file list of the RPM, UpgradeCode); built from the commit of THIS workflow file (as _release-linux.yml does; a full SHA, never a name)
+      - name: fs-blueprint (kind app, module, data)
+        if: contains(fromJSON(inputs.plan).windows_formats, 'msi') && matrix.arch == 'x86_64' && contains(fromJSON('["app","module","data"]'), fromJSON(inputs.plan).kind)
+        shell: bash
+        env:
+          JOB: ${{ toJSON(job) }}
+        run: |
+          REV=$(printf '%s' "$JOB" | jq -r 'if (.workflow_repository | IN("FreeSynergy/fs-release", "FreeSynergy-Net/fs-tool-ci")) then (.workflow_sha // "") else "" end')
+          if ! [[ "$REV" =~ ^[0-9a-f]{40}$ ]]; then echo "::error::cannot read the fs-release commit of this workflow file"; exit 2; fi
+          A_SRC="$RUNNER_TEMP/fs-tool-ci-src"; git init -q "$A_SRC"
+          git -C "$A_SRC" fetch -q --depth 1 https://github.com/FreeSynergy-Net/fs-tool-ci "$REV"
+          B_REV="$(git -C "$A_SRC" show FETCH_HEAD:data/b-pin.toml | sed -nE 's/^rev = "([0-9a-f]{40})"$/\1/p')"
+          [[ "$B_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::data/b-pin.toml holds no full 40-hex rev"; exit 2; }
+          CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-release --rev "$B_REV" --locked --root "$RUNNER_TEMP/fsbp" fs-blueprint
+          echo "$RUNNER_TEMP/fsbp/bin" >> "$GITHUB_PATH"
+      - uses: FreeSynergy-Net/fs-tool-release/actions/package-windows@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          plan: ${{ inputs.plan }}
+          arch: ${{ matrix.arch }}
+          triple: ${{ matrix.triple }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-windows-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 3
+
+  # Install each package as a person would (unzip, msiexec, setup.exe /S), start each binary, uninstall it again.
+  smoke:
+    name: smoke ${{ matrix.arch }}
+    needs: build
+    if: inputs.smoke
+    runs-on: ${{ matrix.runner }}
+    env:
+      SMOKE_START_DIR: smoke-start
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.plan).windows_matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-windows-${{ matrix.arch }}
+          path: dist
+      - if: contains(fromJSON(inputs.plan).windows_formats, 'zip')
+        uses: FreeSynergy-Net/fs-tool-release/actions/smoke@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          plan: ${{ inputs.plan }}
+          format: zip
+          args: ${{ inputs.smoke-args-zip }}
+          start-args: ${{ inputs.smoke-start-args }}
+          start-env: ${{ inputs.smoke-start-env }}
+          start-timeout: ${{ inputs.smoke-start-timeout }}
+          start-min-bytes: ${{ inputs.smoke-start-min-bytes }}
+          start-dir: ${{ env.SMOKE_START_DIR }}
+      # the picture of the real start, so a human can look at it (also when the start failed after drawing)
+      - if: ${{ !cancelled() && inputs.smoke-start-args != '' && contains(fromJSON(inputs.plan).windows_formats, 'zip') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-start-${{ matrix.arch }}
+          path: ${{ env.SMOKE_START_DIR }}/*
+          if-no-files-found: warn
+          retention-days: 3
+      - if: contains(fromJSON(inputs.plan).windows_formats, 'msi') && matrix.arch == 'x86_64'
+        uses: FreeSynergy-Net/fs-tool-release/actions/smoke@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          plan: ${{ inputs.plan }}
+          format: msi
+          args: ${{ inputs.smoke-args }}
+      - if: contains(fromJSON(inputs.plan).windows_formats, 'exe') && matrix.arch == 'x86_64'
+        uses: FreeSynergy-Net/fs-tool-release/actions/smoke@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          plan: ${{ inputs.plan }}
+          format: exe
+          args: ${{ inputs.smoke-args }}

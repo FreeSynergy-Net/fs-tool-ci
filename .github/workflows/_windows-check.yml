@@ -1,0 +1,144 @@
+# Reusable Windows gate: fmt, clippy (pedantic) and tests on an explicit Windows runner. The pure-Rust crate is linted and tested
+# here, never cross-built. One definition for every repo (a caller is a few lines: examples/callers/windows.yml). No secrets.
+# Same flags as check.yml (with --locked, except for a library without a tracked Cargo.lock: scripts/lock-mode.sh, copied below); the toolchain comes from RUST_VERSION through setup-rust, pinned like every internal reference.
+name: _windows-check
+on:
+  workflow_call:
+    inputs:
+      runner: { type: string, default: windows-2022, description: "Runner label, always an explicit version" }
+      packages: { type: string, default: "", description: "Space separated crate names (-p each); empty = the whole workspace" }
+      features: { type: string, default: "--all-features", description: "Feature flags for clippy and test, e.g. --all-features or --features a,b; empty = defaults" }
+      clippy-extra: { type: string, default: "-W clippy::pedantic", description: "Extra clippy lint flags after -D warnings -A deprecated; empty = none" }
+      timeout-minutes: { type: number, default: 90, description: "Job timeout in minutes (a hanging clippy or test must not run for hours)" }
+      cache: { type: boolean, default: true, description: "Rust cache on (default); false = cold run (evidence for a tag, start by workflow_dispatch)" }
+      no-fail-fast: { type: boolean, default: true, description: "cargo test --no-fail-fast (run every test, report all failures)" }
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  windows:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUNNER: ${{ inputs.runner }}
+      PACKAGES: ${{ inputs.packages }}
+      FEATURES: ${{ inputs.features }}
+      CLIPPY_EXTRA: ${{ inputs.clippy-extra }}
+      NO_FAIL_FAST: ${{ inputs.no-fail-fast }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # [SET-MODE] a set repository (packaging/sets.list, no scaffold.toml, no Cargo.toml: themes, icons, sounds, flow files) is a kind of data repo: it takes the same path below, so its own repo needs no hand-written windows job.
+      # [DATA-MODE] same rule as gates.sh (its data-mode step; the old German tag there is cleaned when that file is touched): a pure data repo (scaffold.toml, NO Cargo.toml in the root) has nothing for fmt, clippy and test. Said out loud, never silently green.
+      # A scaffold.toml (or packaging/sets.list) without Cargo.toml but with ANY Cargo.toml, Cargo.lock or *.rs file (git ls-files) is RED (no dodging the gates by losing the manifest). What runs on Windows for data: the checkout
+      # and the check that every tracked path is a legal Windows name. The rust-rules and files gates of a data repo run in the Linux job `check` (check.yml, same data mode); they need no Windows runner.
+      - name: Data mode (scaffold.toml, no Cargo.toml) and legal Windows file names
+        id: datamode
+        run: |
+          set -euo pipefail
+          data=false
+          if [ ! -f Cargo.toml ] && { [ -f scaffold.toml ] || [ -f packaging/sets.list ] || [ -f commands.toml ]; }; then
+            found="$(git -c core.quotePath=false ls-files | grep -i -E '(^|/)(Cargo\.toml|Cargo\.lock)$|\.rs$' || true)"
+            if [ -n "$found" ]; then echo "::error::scaffold.toml, commands.toml or packaging/sets.list without a root Cargo.toml, but Rust files are tracked (no data repo): $found"; exit 1; fi
+            data=true
+            echo "windows-skipped: fmt, clippy, test (data mode: no Cargo.toml, scaffold.toml, commands.toml or packaging/sets.list present)" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            bad="$(git -c core.quotePath=false ls-files | grep -i -E '[<>:"|?*\\]|[. ](/|$)|(^|/)(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|/|$)' || true)"
+            if [ -n "$bad" ]; then echo "::error::tracked paths that are not legal Windows names: $bad"; exit 1; fi
+            echo "data mode: every tracked path is a legal Windows name"
+          fi
+          echo "data=$data" >> "$GITHUB_OUTPUT"
+      - if: steps.datamode.outputs.data != 'true'
+        uses: FreeSynergy-Net/fs-tool-release/actions/setup-rust@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          toolchain: pinned
+          components: rustfmt,clippy
+          cache-key: windows
+          cache: ${{ inputs.cache }}
+      - name: Inputs are plain words (they end up on a command line)
+        run: |
+          set -euo pipefail
+          [[ $RUNNER =~ ^windows-[0-9]+$ ]] || { echo "::error::runner must be windows-<number> only: $RUNNER"; exit 1; }
+          for v in "$PACKAGES" "$FEATURES" "$CLIPPY_EXTRA"; do
+            [[ $v =~ ^[A-Za-z0-9_\ ,/=.:-]*$ ]] || { echo "::error::input with a character that is not allowed: $v"; exit 1; }
+          done
+      - if: steps.datamode.outputs.data != 'true'
+        name: Lock rule (a library without a tracked Cargo.lock and without a binary target runs without --locked; same function as scripts/lock-mode.sh, compared by a self test)
+        id: lockrule
+        shell: bash
+        run: |
+          set -uo pipefail
+          # lock-mode-begin
+          fs_lock_mode() {
+            local root="${1:-.}" tracked meta
+            [ -f "$root/Cargo.toml" ] || { echo "locked no-manifest"; return 0; }
+            tracked="$(git -C "$root" ls-files -- Cargo.lock)" || return 2
+            [ -z "$tracked" ] || { echo "locked committed-lock"; return 0; }
+            meta="$(cd "$root" && command cargo metadata --no-deps --format-version 1 2>/dev/null)" || { echo "locked metadata-failed"; return 0; }
+            case "$meta" in *'"kind":["bin"]'*) echo "locked program-without-lock"; return 0 ;; esac
+            echo library
+          }
+          fs_lock_flag() {
+            local mode
+            mode="$(fs_lock_mode "${1:-.}")" || mode="locked git-failed"
+            echo "lock rule: $mode" >&2
+            if [ "$mode" = library ]; then echo "LOCK_FLAG="; else echo "LOCK_FLAG=--locked"; fi
+          }
+          # lock-mode-end
+          fs_lock_flag . >> "$GITHUB_ENV"
+      - name: fmt
+        if: steps.datamode.outputs.data != 'true'
+        id: fmt
+        continue-on-error: true
+        run: cargo fmt --check
+      - name: clippy
+        if: steps.datamode.outputs.data != 'true'
+        id: clippy
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          sel=(--workspace)
+          if [ -n "$PACKAGES" ]; then sel=(); for p in $PACKAGES; do sel+=(-p "$p"); done; fi
+          # shellcheck disable=SC2086
+          cargo clippy "${sel[@]}" --all-targets $FEATURES $LOCK_FLAG -- -D warnings -A deprecated $CLIPPY_EXTRA
+      - name: test
+        if: steps.datamode.outputs.data != 'true'
+        id: test
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          sel=(--workspace)
+          if [ -n "$PACKAGES" ]; then sel=(); for p in $PACKAGES; do sel+=(-p "$p"); done; fi
+          extra=()
+          if [ "$NO_FAIL_FAST" = "true" ]; then extra+=(--no-fail-fast); fi
+          # shellcheck disable=SC2086
+          cargo test "${sel[@]}" $FEATURES $LOCK_FLAG "${extra[@]}"
+      - name: Collect the results (every step above ran; the job is red when one was)
+        if: always()
+        env:
+          RESULTS: |
+            fmt ${{ steps.fmt.outcome }}
+            clippy ${{ steps.clippy.outcome }}
+            test ${{ steps.test.outcome }}
+        run: |
+          red=0
+          list="$(mktemp)"
+          {
+            echo "### Results of this job (one line per step, none stops the others)"
+            while read -r label outcome; do
+              [ -n "$label" ] || continue
+              echo "- $label: $outcome"
+              case "$outcome" in failure|cancelled) red=1 ;; esac
+            done <<< "$RESULTS"
+          } > "$list"
+          cat "$list"
+          cat "$list" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$red"

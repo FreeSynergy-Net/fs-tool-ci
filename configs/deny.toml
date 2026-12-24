@@ -1,0 +1,94 @@
+# Default cargo-deny policy for FreeSynergy repos (ADR 0015/0016).
+# ONE policy for all repos: the gate `licence` of scripts/gates.sh (scripts/licence-gate.sh) always uses this file; a deny.toml of a repo is not read there
+# (actions/licence-check, used by ci.yml only, still lets a repo file win).
+# A finding is a decision of the strategy, never an entry added for convenience.
+# Licences are allow-listed: everything not listed (GPL, AGPL, LGPL, SSPL, BUSL,
+# proprietary, unlicensed ...) is rejected.
+
+[graph]
+all-features = true
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MPL-2.0",
+    "CC0-1.0",
+    "0BSD",
+    "BSL-1.0",
+    # MIT-0: MIT without attribution, OSI-approved; first user encase 0.12.1 via Bevy
+    "MIT-0",
+]
+confidence-threshold = 0.93
+unused-allowed-license = "allow"
+# Workspace members with `publish = false` and no licence are our own code.
+private = { ignore = true }
+
+# Exceptions per crate (decision of the strategy 9f, 2026-11-24). NOT in the allow list above: the licence stays rejected for every other crate.
+# Remove an entry as soon as its reason is gone.
+[[licenses.exceptions]]
+# CDLA-Permissive-2.0: the Mozilla root certificate data of webpki-roots and webpki-root-certs (permissive data licence, no copyleft; attribution kept in the crates).
+# Reason: the root certificate data of the TLS chains of fs-broadcast, fs-files, fs-identity, fs-maps, fs-messages and fs-packages (licence inventory 2026-11-24). Date 2026-11-24.
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
+
+[[licenses.exceptions]]
+# Same reason and date as webpki-roots (2026-11-24).
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
+[[licenses.exceptions]]
+# OFL-1.1: fs-components-render 0.0.13 and 0.0.20 carry JetBrains Mono (crates/fs-components-render/assets/fonts/ with the OFL text, README and the copyright line of the
+# JetBrains Mono Project Authors: all in the package, no include list); the font is gone since 0.0.23 (licence MIT OR Apache-2.0 again). Used by fs-tasks (0.0.13) and
+# fs-texts (0.0.20). Exact versions on purpose: only these two versions are in use, and `name@version` is the narrowest form (a range would be `name:req`, e.g. `:>=0.0.13, <0.0.23`; careful: cargo-deny 0.22.0 treats `name@x` always as an EXACT version and silently drops an operator after `@`, so `@<0.0.23` means exactly 0.0.23). Date 2026-11-24. Remove these entries when
+# the callers use 0.0.23 or later, or the font is a package of its own.
+crate = "fs-components-render@0.0.13"
+allow = ["OFL-1.1"]
+
+[[licenses.exceptions]]
+# Same reason and date as fs-components-render 0.0.13 (2026-11-24).
+crate = "fs-components-render@0.0.20"
+allow = ["OFL-1.1"]
+
+# Advisories are NOT part of the gate (moving database; see scripts/licence-gate.sh). The list below records the decisions of the strategy for a run of
+# `cargo deny check advisories` by hand: each entry needs a reason and a review date; remove it as soon as the reason is gone.
+[advisories]
+ignore = [
+    # chrono 0.4.45, RUSTSEC-2026-0543 "unmaintained, all versions affected", no fix. An unmaintained notice, not a vulnerability: accepted by the strategy
+    # on 2026-12-14 for the rename / 0.7.0 window (no swap now). Review date 2026-12-28. Card: replace chrono by a maintained crate (time or jiff) if our AS2 and date code can move.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained notice, no fix, no vulnerability; accepted 2026-12-14, review 2026-12-28 (replace chrono by time or jiff)" },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# the allowed sources are a list of what MAY appear; a repo that uses only crates.io must not get a warning for the others
+unused-allowed-source = "allow"
+# The sources our locks may name (checked against the locks of fs-types and fs-people): crates.io (git index form of older locks and the sparse form)
+# and our own registry `freesynergy` (K-2/K-3, Git index of fs-crates).
+allow-registry = [
+    "https://github.com/rust-lang/crates.io-index",
+    "sparse+https://index.crates.io/",
+    "https://github.com/FreeSynergy-Net/fs-crates",
+]
+# ADR coding.md section 8: our own repos are consumed as git dependencies with tags. Both organisation names are ours; the old name `FreeSynergy` is still in
+# the locks (fs-types, fs-people) until the address wave is through, `scripts/gates-lock.sh` (lock-sources) reports it separately. Nothing else is listed here.
+# TEMPORARY: the old name `FreeSynergy` is removed after the address wave / as soon as no lock uses the old organisation any more.
+allow-org = { github = ["FreeSynergy-Net", "FreeSynergy"] }
+# FOREIGN git source, one exact entry (decision AD3 of the ArtCraft adapters cut, advisors 14.12.2026): the UI-free core crates of the ArtCraft projects (MIT OR Apache-2.0,
+# notice and attribution files ship with our packages) are git-only and not on crates.io. Used only by UNPUBLISHED adapter crates inside a module repo (publish = false;
+# first user: fs-module-drawing, crate fs-drawing-geometry, craft-geom at one exact rev). Never changed or forked (CLAUDE.md section 10); the revision is bumped through the
+# foreign-pin-bump workflow. Remove this entry when upstream publishes the crates on crates.io.
+allow-git = ["https://github.com/storytold/craft-libs"]

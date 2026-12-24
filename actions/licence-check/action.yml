@@ -1,0 +1,28 @@
+name: licence-check
+description: cargo-deny licence, ban and source check with the FreeSynergy default policy (configs/deny.toml) unless the repo has its own deny.toml.
+inputs:
+  working-directory: { description: "Cargo workspace", default: "." }
+runs:
+  using: composite
+  steps:
+    # taiki-e/install-action unpacks cargo-binstall with `unzip`, which the Windows runner (Git-Bash) may lack: stand-in first
+    - shell: bash
+      run: '"$GITHUB_ACTION_PATH/../ensure-unzip/ensure-unzip.sh"'
+    - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+      with:
+        tool: cargo-binstall@1.28.0
+    - shell: bash
+      env:
+        TOOLS: cargo-deny@0.22.0
+      run: '"$GITHUB_ACTION_PATH/../install-tools/install.sh"'
+    - shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        DEFAULT_CONFIG: ${{ github.action_path }}/../../configs/deny.toml
+      run: |
+        config=deny.toml
+        [[ -f "$config" ]] || config=$DEFAULT_CONFIG
+        echo "cargo-deny policy: $config"
+        cargo deny --config "$config" check licenses bans sources
+        # Advisories depend on a moving database: report, but do not block a release.
+        cargo deny --config "$config" check advisories || echo "::warning::cargo-deny reported advisories (see log)"

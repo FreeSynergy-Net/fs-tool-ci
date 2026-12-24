@@ -1,0 +1,65 @@
+name: semver-baseline
+description: "THE one semver gate (K-2 r1): baseline = ALWAYS the newest version of the crate in the registry `freesynergy` (unpacked .crate, `--baseline-root`), never a git tag. Registry reachable and crate without a version: green, says `no baseline: first registry version`. Version present: cargo-semver-checks `--release-type major` only if the version in the package manifest (`version`, if given, MUST equal it, else RED: the manifest is the only source) is a breaking step by the cargo caret rule over the newest published version, else `minor`. Registry not reachable: RED with its own text. Used by the pull job in fs-crates and by the early signal in the publisher repos (fs-types semver.yml). Without `package` it only installs the pinned cargo-semver-checks and builds the tool (outputs `tool`, `semver-checks`)."
+inputs:
+  package: { description: "Package (-p) to check; empty = only install and build, no check", default: "" }
+  registry: { description: "Registry clone URL (or a checkout directory)", default: "https://github.com/FreeSynergy-Net/fs-crates" }
+  source-dir: { description: "Checkout of the new version (the workspace that holds the package)", default: "." }
+  version: { description: "Optional, checked only: must equal the manifest version (else RED); empty = the manifest version alone decides", default: "" }
+  require-baseline: { description: "A per-crate release: RED when the registry holds no version of the package below the one being released (default false: no lower version = first release, green with a line)", default: "false" }
+  tool: { description: "Prebuilt fs-crate-index; empty = build it from the checkout this action itself comes from", default: "" }
+outputs:
+  tool: { description: "Path of fs-crate-index", value: "${{ steps.prep.outputs.tool }}" }
+  semver-checks: { description: "Path of cargo-semver-checks", value: "${{ steps.prep.outputs.semver-checks }}" }
+runs:
+  using: composite
+  steps:
+    # Light gate (CLAUDE.md section 6, like check and windows): a head whose changed files against the landing base (merge base with origin/main) are ONLY `CHECKLIST.md` reports
+    # and ends green, said out loud; the rule is `light-gate.sh` (tested by scripts/test_semver_light.sh); anything unclear runs the full gate (fail closed).
+    - id: light
+      if: inputs.package != ''
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.source-dir }}
+      run: |
+        set -uo pipefail
+        skip="$(bash "$GITHUB_ACTION_PATH/light-gate.sh" "$SOURCE")"
+        if [ "$skip" = true ]; then
+          echo "semver: light gate: every file changed against main is a checklist file (CHECKLIST.md): the semver check is not run for this head, green (CLAUDE.md section 6)" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+        fi
+        echo "skip=$skip" >> "$GITHUB_OUTPUT"
+    - id: prep
+      if: steps.light.outputs.skip != 'true'
+      shell: bash
+      env:
+        TOOL: ${{ inputs.tool }}
+      run: |
+        set -euo pipefail
+        semver_bin="$("$GITHUB_ACTION_PATH/install-semver-checks.sh" "$RUNNER_TEMP/semver-bin")"
+        if [ -z "$TOOL" ]; then
+          # Build INSIDE this repo (not `--manifest-path` from the caller's checkout): cargo reads `.cargo/config.toml` (the registry
+          # `freesynergy` that fs-blueprint needs) from the working directory, never from the manifest's directory.
+          B_REV="$(sed -nE 's/^rev = "([0-9a-f]{40})"$/\1/p' "$GITHUB_ACTION_PATH/../../data/b-pin.toml")"
+        [[ "$B_REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::data/b-pin.toml holds no full 40-hex rev"; exit 2; }
+        CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-release --rev "$B_REV" --locked --root "$RUNNER_TEMP/semver-ci-target" fs-crate-index
+          TOOL="$RUNNER_TEMP/semver-ci-target/bin/fs-crate-index"
+        fi
+        echo "tool=$TOOL" >> "$GITHUB_OUTPUT"
+        echo "semver-checks=$semver_bin" >> "$GITHUB_OUTPUT"
+    - if: inputs.package != '' && steps.light.outputs.skip != 'true'
+      shell: bash
+      env:
+        TOOL: ${{ steps.prep.outputs.tool }}
+        SEMVER: ${{ steps.prep.outputs.semver-checks }}
+        PACKAGE: ${{ inputs.package }}
+        REGISTRY: ${{ inputs.registry }}
+        SOURCE: ${{ inputs.source-dir }}
+        VERSION: ${{ inputs.version }}
+        REQUIRE_BASELINE: ${{ inputs.require-baseline }}
+      run: |
+        set -euo pipefail
+        v=(); [ -z "$VERSION" ] || v=(--version "$VERSION")
+        [ "$REQUIRE_BASELINE" != true ] || v+=(--require-baseline)
+        # a run of the TAG of the new version compares with the PREVIOUS release, never with the release itself (it would always pass)
+        # (lockstep refs/tags/vX.Y.Z and per-crate refs/tags/<crate>-vX.Y.Z; the rule is `tag-run.sh`, tested by scripts/test_semver_tagref.sh)
+        [ "$(bash "$GITHUB_ACTION_PATH/tag-run.sh" "${GITHUB_REF:-}")" != true ] || v+=(--strictly-lower)
+        "$TOOL" semver --registry "$REGISTRY" --package "$PACKAGE" --source "$SOURCE" "${v[@]}" --semver-checks "$SEMVER" --work-dir "$RUNNER_TEMP/semver-work"

@@ -1,0 +1,28 @@
+name: sbom
+description: SPDX 2.3 JSON software bill of materials from Cargo.lock (cargo-sbom, MIT).
+inputs:
+  name: { description: "Release name", required: true }
+  version: { description: "Release version", required: true }
+  working-directory: { description: "Cargo workspace", default: "." }
+  directory: { description: "Output directory", default: dist }
+runs:
+  using: composite
+  steps:
+    # taiki-e/install-action unpacks cargo-binstall with `unzip`, which the Windows runner (Git-Bash) may lack: stand-in first
+    - shell: bash
+      run: '"$GITHUB_ACTION_PATH/../ensure-unzip/ensure-unzip.sh"'
+    - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+      with:
+        tool: cargo-binstall@1.28.0
+    - shell: bash
+      env:
+        TOOLS: cargo-sbom@0.10.0
+      run: '"$GITHUB_ACTION_PATH/../install-tools/install.sh"'
+    - shell: bash
+      env:
+        OUT: ${{ github.workspace }}/${{ inputs.directory }}/${{ inputs.name }}-${{ inputs.version }}.spdx.json
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        mkdir -p "$(dirname "$OUT")"
+        cargo sbom --output-format spdx_json_2_3 > "$OUT"
+        jq -e '.spdxVersion' "$OUT"

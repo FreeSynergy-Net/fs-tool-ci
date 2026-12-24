@@ -1,0 +1,192 @@
+//! Pattern: none (the allow list of the registry repo and the tags of a source repo). Three line kinds (a small closed set): source lines, `semver-skip` lines ([`crate::skip`]) and `semver-skip-package` lines ([`crate::skip_package`]).
+
+use std::process::Command;
+
+use anyhow::{ensure, Context, Result};
+use semver::Version;
+
+use crate::skip::SemverSkip;
+use crate::skip_package::PackageSkip;
+use crate::tag::form_of_ref;
+
+/// One line of the allow list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    pub repo: String,
+    pub from: Version,
+    pub packages: Vec<String>,
+}
+
+/// One tag of a source repo as `git ls-remote --tags` shows it.
+#[derive(Debug, Clone)]
+pub struct TagInfo {
+    pub name: String,
+    /// The crate of a per-crate tag `<crate>-vX.Y.Z`; `None` = the lockstep tag `vX.Y.Z` (every crate of the repo).
+    pub krate: Option<String>,
+    pub version: Version,
+    pub tag_object: String,
+    /// The commit the tag points to (`^{}` line); `None` = a lightweight tag.
+    pub commit: Option<String>,
+}
+
+/// The whole allow file: the source lines, the `semver-skip` lines and the `semver-skip-package` lines.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Allow {
+    pub sources: Vec<Source>,
+    pub skips: Vec<SemverSkip>,
+    pub package_skips: Vec<PackageSkip>,
+}
+
+/// A name of an owner, repo, package, feature, workflow or job: no spaces, no slash.
+#[must_use]
+pub fn name_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+}
+
+/// Parses the allow list and returns its source lines (the `semver-skip` lines are checked too, but only the index gate uses them: see [`parse_allow_file`]).
+///
+/// # Errors
+/// As [`parse_allow_file`].
+pub fn parse_allow(text: &str) -> Result<Vec<Source>> {
+    Ok(parse_allow_file(text)?.sources)
+}
+
+/// Parses the allow file: source lines and `semver-skip` lines. ONE malformed line, a duplicate package+feature, or a skip for a package no source line names = the whole file is refused.
+///
+/// # Errors
+/// A line has no repo, no first version or no package, a name has unexpected characters, or a skip line is malformed, duplicate or names an unknown package.
+pub fn parse_allow_file(text: &str) -> Result<Allow> {
+    let mut out = Vec::new();
+    let mut skips: Vec<SemverSkip> = Vec::new();
+    let mut package_skips: Vec<PackageSkip> = Vec::new();
+    for (n, raw) in text.lines().enumerate() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if words[0] == SemverSkip::KEYWORD {
+            let skip = SemverSkip::parse(&words).with_context(|| format!("line {}", n + 1))?;
+            ensure!(
+                !skips
+                    .iter()
+                    .any(|s| s.package == skip.package && s.feature == skip.feature),
+                "line {}: duplicate semver-skip {} {}",
+                n + 1,
+                skip.package,
+                skip.feature
+            );
+            skips.push(skip);
+            continue;
+        }
+        if words[0] == PackageSkip::KEYWORD {
+            let skip = PackageSkip::parse(&words).with_context(|| format!("line {}", n + 1))?;
+            ensure!(
+                !package_skips.iter().any(|s| s.package == skip.package),
+                "line {}: duplicate semver-skip-package {}",
+                n + 1,
+                skip.package
+            );
+            package_skips.push(skip);
+            continue;
+        }
+        let mut it = words.into_iter();
+        let repo = it.next().unwrap_or_default();
+        let from = it
+            .next()
+            .with_context(|| format!("line {}: first version missing", n + 1))?;
+        let packages: Vec<String> = it.map(str::to_string).collect();
+        let repo_ok = repo
+            .split_once('/')
+            .is_some_and(|(o, r)| name_ok(o) && name_ok(r) && !r.contains('/'));
+        ensure!(repo_ok, "line {}: `{repo}` is not owner/repo", n + 1);
+        ensure!(!packages.is_empty(), "line {}: no package", n + 1);
+        ensure!(
+            packages.iter().all(|p| name_ok(p)),
+            "line {}: bad package name",
+            n + 1
+        );
+        out.push(Source {
+            repo: repo.to_string(),
+            from: Version::parse(from).with_context(|| format!("line {}: `{from}`", n + 1))?,
+            packages,
+        });
+    }
+    for s in &skips {
+        ensure!(
+            out.iter().any(|l| l.packages.contains(&s.package)),
+            "semver-skip {} {}: the package is on no source line (stale line)",
+            s.package,
+            s.feature
+        );
+    }
+    for s in &package_skips {
+        ensure!(
+            out.iter().any(|l| l.packages.contains(&s.package)),
+            "semver-skip-package {}: the package is on no source line (stale line)",
+            s.package
+        );
+        ensure!(
+            !skips.iter().any(|f| f.package == s.package),
+            "semver-skip-package {}: the package also has a semver-skip (feature) line; a pointer has no feature",
+            s.package
+        );
+    }
+    Ok(Allow {
+        sources: out,
+        skips,
+        package_skips,
+    })
+}
+
+/// The git address of `repo` below `base`.
+#[must_use]
+pub fn url_of(base: &str, repo: &str) -> String {
+    format!("{}/{repo}.git", base.trim_end_matches('/'))
+}
+
+/// All release tags `vX.Y.Z` of a repo, oldest first (other tags are ignored).
+///
+/// # Errors
+/// `git ls-remote` fails.
+pub fn list_tags(url: &str) -> Result<Vec<TagInfo>> {
+    let out = Command::new("git")
+        .args(["ls-remote", "--tags", url])
+        .output()
+        .context("cannot start git")?;
+    ensure!(
+        out.status.success(),
+        "git ls-remote {url} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut tags: Vec<TagInfo> = Vec::new();
+    for line in text.lines() {
+        let Some((sha, r)) = line.split_once('\t') else {
+            continue;
+        };
+        let (r, peeled) = r.strip_suffix("^{}").map_or((r, false), |x| (x, true));
+        let Ok(form) = form_of_ref(r) else { continue };
+        let Ok(version) = Version::parse(&form.version) else {
+            continue;
+        };
+        let name = r.trim_start_matches("refs/tags/").to_string();
+        if peeled {
+            if let Some(t) = tags.iter_mut().find(|t| t.name == name) {
+                t.commit = Some(sha.to_string());
+            }
+        } else {
+            tags.push(TagInfo {
+                name,
+                krate: form.krate,
+                version,
+                tag_object: sha.to_string(),
+                commit: None,
+            });
+        }
+    }
+    tags.sort_by(|a, b| a.version.cmp(&b.version));
+    Ok(tags)
+}

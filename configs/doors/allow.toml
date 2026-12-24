@@ -1,0 +1,394 @@
+# The ONLY exceptions of gate `doors` (central list: clippy.toml beside this file). A caller repo cannot add one: its #[allow]/#[expect] has no effect.
+#   [[holder]]  repo, package, paths, reason            a crate that holds a connection (OM-16): any number of uses of these paths
+#   [[allow]]   repo, file, path, count, reason         a lasting exception, counted: one use more is RED
+#   [[open]]    the same plus removed-by                a known open site: printed as OPEN on every run, removed by the named work
+#   [[not-yet]] path, below, until                      older versions of the crate (< below) lack the path; from `below` on "does not resolve" is RED
+# repo = name of the repository. Fewer uses than listed prints STALE (not red): lower the entry then.
+
+[[not-yet]]
+path = "fs_interfaces::object::Command::stamped_by_connection"
+below = "0.5.3"
+until = "older pins of fs-interfaces"
+[[not-yet]]
+path = "fs_interfaces::object::Command::stamped_by_run"
+below = "0.5.4"
+until = "older pins of fs-interfaces"
+[[not-yet]]
+path = "fs_interfaces::module::Context::in_run"
+below = "0.5.4"
+until = "older pins of fs-interfaces"
+[[not-yet]]
+path = "fs_interfaces::module::Origin::new"
+below = "0.3.0"
+until = "older pins of fs-interfaces"
+
+[[not-yet]]
+path = "fs_interfaces::module::Context::from_connection"
+below = "0.3.0"
+until = "older pins of fs-interfaces"
+# below 0.5.5, not 0.5.4: rev 41262763 (pinned by fs-module-board, fs-os-targz) is numbered 0.5.4 and has neither; v0.5.4 has both
+[[not-yet]]
+path = "fs_interfaces::module::Context::over"
+below = "0.5.5"
+until = "pins of fs-interfaces without connection-link (90f14a5)"
+[[not-yet]]
+path = "fs_interfaces::module::Connection::new"
+below = "0.5.5"
+until = "pins of fs-interfaces without connection-link (90f14a5)"
+[[not-yet]]
+path = "fs_interfaces::module::Context::of_program"
+below = "0.6.5"
+until = "pins of fs-interfaces without G-3"
+[[not-yet]]
+path = "fs_interfaces::module::ModuleSeat::verified_by_door"
+below = "0.7.0"
+until = "pins of fs-interfaces without L5-P1 (module seat)"
+[[not-yet]]
+path = "fs_interfaces::module::Context::as_module_seat"
+below = "0.7.0"
+until = "pins of fs-interfaces without L5-P1 (module seat)"
+
+# OM-16: the crates that hold a connection. fs-rpc is the receiving end of a link (a2: Guarded builds the Context in `bootstrap`; PR-2/PR-5 make the run seat there).
+[[holder]]
+repo = "fs-kernel-rpc"
+package = "fs-rpc"
+paths = [
+    "fs_interfaces::module::Context::from_connection",
+    "fs_interfaces::module::Context::over",
+    "fs_interfaces::module::Connection::new",
+    "fs_interfaces::module::Context::in_run",
+    "fs_interfaces::object::Command::stamped_by_connection",
+    "fs_interfaces::object::Command::stamped_by_run",
+    "fs_interfaces::module::Context::of_program",
+    "fs_interfaces::module::ModuleSeat::verified_by_door",
+    "fs_interfaces::module::Context::as_module_seat",
+]
+reason = "holds the connection: makes the context and the run seat (the module seat after the door proved the module, P2)"
+
+# IB-1 (W-2): `Origin` of a change is built by the service kit, from the stamp.
+[[holder]]
+repo = "fs-kernel-rpc"
+package = "fs-kernel-service-kit"
+paths = ["fs_interfaces::module::Origin::new"]
+reason = "the ONE place of the change values of a service: person from the stamp"
+[[allow]]
+repo = "fs-kernel-interfaces"
+file = "crates/fs-module/src/fake_core_ids.rs"
+path = "fs_interfaces::module::Origin::new"
+count = 1
+reason = "the fake module of the kit: sample data, a fixed person"
+[[allow]]
+repo = "fs-kernel-forms"
+file = "crates/fs-forms-testdata/src/module/sample.rs"
+path = "fs_interfaces::module::Origin::new"
+count = 1
+reason = "the sample module (test data), person from its context"
+[[open]]
+repo = "fs-module-board"
+file = "crates/fs-module-board-service/src/core_conv.rs"
+path = "fs_interfaces::module::Origin::new"
+count = 1
+reason = "own copy of the change values of the service kit"
+removed-by = "board takes the change values of fs-kernel-service-kit"
+[[open]]
+repo = "fs-module-planning"
+file = "crates/fs-modules-planning/src/core_conv.rs"
+path = "fs_interfaces::module::Origin::new"
+count = 1
+reason = "own copy of the change values of the service kit"
+removed-by = "planning takes the change values of fs-kernel-service-kit"
+[[open]]
+repo = "fs-kernel-components"
+file = "crates/fs-settings/src/old_save.rs"
+path = "fs_settings::Surface::own"
+count = 1
+reason = "the old Settings::save (person's own write, itself a guarded door) as a facade over writable/save_writable (SN-3/SN-4)"
+removed-by = "the last caller of Settings::save moves to Surface::writable + save_writable"
+
+# Lasting exceptions (a2 D2: A5, A9 are the person's own program; A4 needs nothing once the service asks).
+[[allow]]
+repo = "fs-kernel-components"
+file = "crates/fs-notification/src/remember.rs"
+path = "fs_settings::Surface::own"
+count = 1
+reason = "A9: the person's click in their own program (PR-3, review M18)"
+[[allow]]
+repo = "fs-settings"
+file = "crates/fs-settings-server/src/instance_cmd.rs"
+path = "fs_settings::InstanceStore::write_instance"
+count = 2
+reason = "A4: the person's command line, it only forwards to the instance service, which asks (PR-5b)"
+[[allow]]
+repo = "fs-settings"
+file = "crates/fs-settings-server/src/instance_cmd.rs"
+path = "fs_settings::InstanceStore::write_lock"
+count = 2
+reason = "A4: the person's command line, it only forwards to the instance service, which asks (PR-5b)"
+[[allow]]
+repo = "fs-settings"
+file = "crates/fs-settings-server/src/legacy.rs"
+path = "fs_settings::SettingsStore::write"
+count = 1
+reason = "A5: one-time import of the person's old files at service start, no caller input"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::SettingsStore::write"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::SettingsStore::clear"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::SettingsStore::update_index"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::InstanceStore::write_instance"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::InstanceStore::write_lock"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+
+# The doors of the settings service (PR-5b, security YES a2).
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/admin.rs"
+path = "fs_settings::Admin::set_default"
+count = 2
+reason = "the instance door: visible, `seat_writes`, then `Admin` with the seat's lock right (PR-5b)"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/admin.rs"
+path = "fs_settings::Admin::lock"
+count = 1
+reason = "the instance door: visible, `seat_writes`, then `Admin` with the seat's lock right (PR-5b)"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/admin.rs"
+path = "fs_settings::Admin::unlock"
+count = 1
+reason = "the instance door: visible, `seat_writes`, then `Admin` with the seat's lock right (PR-5b)"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/store.rs"
+path = "fs_settings::SettingsStore::write"
+count = 1
+reason = "after `Door::owner_writes` (PR-5b)"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/store.rs"
+path = "fs_settings::SettingsStore::clear"
+count = 1
+reason = "after `Door::owner_writes` (PR-5b)"
+[[allow]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-settings-rpc/src/service/store.rs"
+path = "fs_settings::SettingsStore::update_index"
+count = 1
+reason = "after `Door::owner_writes` (PR-5b)"
+
+# G1 (review a2): who builds a context today without holding the connection through fs-rpc. Found by running the gate over every repo with fs-interfaces (07.12.).
+[[open]]
+repo = "fs-module-board"
+file = "crates/fs-module-board-service/src/root.rs"
+path = "fs_interfaces::module::Context::from_connection"
+count = 1
+reason = "the contract door of the board builds its own context"
+removed-by = "board-door 23bd9b7f (card B6-S2)"
+[[open]]
+repo = "fs-module-person"
+file = "crates/fs-person-service/src/bootstrap.rs"
+path = "fs_interfaces::module::Context::from_connection"
+count = 1
+reason = "the service builds a context for ITSELF at the first start (birth of the anchor, no caller); no work removes it yet"
+removed-by = "OM-3: fs-rpc gives a service its own context"
+[[open]]
+repo = "fs-module-packages"
+file = "crates/fs-package-service/src/desk.rs"
+path = "fs_interfaces::object::Command::stamped_by_connection"
+count = 1
+reason = "forwards a command to its in-process OS object under the context the door handed it (Stamped::who, or the page reader's cx); time = sent.at() for commands, the service clock for the read-only package.state of a page; builds no context"
+removed-by = "card C-ITF-RELAY: fs-interfaces `Stamped::relay(command)` / forward under a handed context (additive), then desk.rs uses it"
+[[open]]
+repo = "fs-kernel-object-host"
+file = "crates/fs-object-host/src/handler.rs"
+path = "fs_interfaces::object::Command::stamped_by_connection"
+count = 1
+reason = "the host's owned parts re-argue a received command with the same who/at through ONE private fn `restamped`; builds no context (advisor rows on fs-kernel-object-host 151486eb and 01edd29d)"
+removed-by = "fs-kernel-interfaces Stamped::with_args (card C6)"
+
+# below 0.3.0: v0.2.0 to v0.2.5 of fs-components have none of the four (they came with 1672ba98 / 45b4fbf2, version 0.3.0 with d8757b50); a use that does resolve is counted at every version
+[[not-yet]]
+path = "fs_settings::Surface::own"
+below = "0.3.0"
+until = "goes when fs-blueprint takes fs-settings >= 0.3"
+
+[[not-yet]]
+path = "fs_settings::ProfileRecords::put"
+below = "0.3.0"
+until = "goes when fs-blueprint takes fs-settings >= 0.3"
+
+[[not-yet]]
+path = "fs_settings::ProfileRecords::remove"
+below = "0.3.0"
+until = "goes when fs-blueprint takes fs-settings >= 0.3"
+
+[[not-yet]]
+path = "fs_settings::ProfileRecords::set_lock"
+below = "0.3.0"
+until = "goes when fs-blueprint takes fs-settings >= 0.3"
+
+# The two defining crates ARE the doors (header of clippy.toml); clippy 1.99.1 reports their uses of their own paths. Exactly the paths hit, nothing in advance.
+[[holder]]
+repo = "fs-kernel-interfaces"
+package = "fs-interfaces"
+paths = [
+    "fs_interfaces::module::Context::in_run",
+    "fs_interfaces::object::Command::stamped_by_connection",
+]
+reason = "the defining crate is the door (review a2)"
+
+# Covers src/suite (feature `conformance`) too: a consumer may switch it on only under [dev-dependencies] (review a2; checked by the manifest check of gate `doors`, features.toml).
+[[holder]]
+repo = "fs-kernel-components"
+package = "fs-settings"
+paths = [
+    "fs_settings::Settings::save",
+    "fs_settings::Settings::create_profile",
+    "fs_settings::Settings::switch_profile",
+    "fs_settings::Settings::rename_profile",
+    "fs_settings::Settings::delete_profile",
+    "fs_settings::Admin::set_default",
+    "fs_settings::Admin::lock",
+    "fs_settings::Admin::unlock",
+    "fs_settings::SettingsStore::write",
+    "fs_settings::SettingsStore::clear",
+    "fs_settings::SettingsStore::update_index",
+    "fs_settings::InstanceStore::write_instance",
+    "fs_settings::InstanceStore::write_lock",
+    "fs_settings::ProfileRecords::put",
+    "fs_settings::ProfileRecords::remove",
+    "fs_settings::ProfileRecords::set_lock",
+]
+reason = "the defining crate is the door (review a2)"
+[[open]]
+repo = "fs-kernel-rpc"
+file = "crates/fs-rpc/src/guarded/scrub.rs"
+path = "fs_interfaces::module::Origin::new"
+count = 1
+reason = "erases the origin of the in-between change in an outgoing conflict: names no person, writes nothing to a feed"
+removed-by = "fs-interfaces Origin::untold() (additive, minor)"
+
+# fs-settings-rpc moved to fs-module-setting (pure move, same sites and counts); the fs-kernel-rpc rows go when that repo drops the crate.
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::SettingsStore::write"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::SettingsStore::clear"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::SettingsStore::update_index"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::InstanceStore::write_instance"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/port.rs"
+path = "fs_settings::InstanceStore::write_lock"
+count = 1
+reason = "forwarding impl of the port itself (Held<T>): serves nothing, the calls THROUGH it are counted where they are made"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/admin.rs"
+path = "fs_settings::Admin::set_default"
+count = 2
+reason = "the instance door: visible, `seat_writes`, then `Admin` with the seat's lock right (PR-5b)"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/admin.rs"
+path = "fs_settings::Admin::lock"
+count = 1
+reason = "the instance door: visible, `seat_writes`, then `Admin` with the seat's lock right (PR-5b)"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/admin.rs"
+path = "fs_settings::Admin::unlock"
+count = 1
+reason = "the instance door: visible, `seat_writes`, then `Admin` with the seat's lock right (PR-5b)"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/store.rs"
+path = "fs_settings::SettingsStore::write"
+count = 1
+reason = "after `Door::owner_writes` (PR-5b)"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/store.rs"
+path = "fs_settings::SettingsStore::clear"
+count = 1
+reason = "after `Door::owner_writes` (PR-5b)"
+[[allow]]
+repo = "fs-module-setting"
+file = "crates/fs-settings-rpc/src/service/store.rs"
+path = "fs_settings::SettingsStore::update_index"
+count = 1
+reason = "after `Door::owner_writes` (PR-5b)"
+[[allow]]
+repo = "fs-kernel-starter"
+file = "crates/fs-starter-host/src/frontend_keep.rs"
+path = "fs_settings::Surface::own"
+count = 1
+reason = "the person's click in their own program: the frontend switch keeps the choice in the program's own profile (S-1b); the settings module decides again from the connection"
+[[open]]
+repo = "fs-module-packages"
+file = "crates/fs-package-service/src/switch.rs"
+path = "fs_interfaces::module::Connection::new"
+count = 1
+reason = "a set install outlives the connection of its command: switch.rs builds the sender of an in_person caller over the job's own connection (advisor 17.12.2026, VIEW-advisor1-set-install-job-connection)"
+removed-by = "fs-kernel-interfaces Context::reconnected (additive, interfaces 0.7.19), then job_sender calls sender.reconnected(&own) and these four entries go"
+[[open]]
+repo = "fs-module-packages"
+file = "crates/fs-package-service/src/switch.rs"
+path = "fs_interfaces::module::Context::from_connection"
+count = 1
+reason = "a set install outlives the connection of its command: switch.rs builds the sender of an in_person caller over the job's own connection (advisor 17.12.2026, VIEW-advisor1-set-install-job-connection)"
+removed-by = "fs-kernel-interfaces Context::reconnected (additive, interfaces 0.7.19), then job_sender calls sender.reconnected(&own) and these four entries go"
+[[open]]
+repo = "fs-module-packages"
+file = "crates/fs-package-service/src/switch.rs"
+path = "fs_interfaces::module::Context::of_program"
+count = 1
+reason = "a set install outlives the connection of its command: switch.rs builds the sender of an in_person caller over the job's own connection (advisor 17.12.2026, VIEW-advisor1-set-install-job-connection)"
+removed-by = "fs-kernel-interfaces Context::reconnected (additive, interfaces 0.7.19), then job_sender calls sender.reconnected(&own) and these four entries go"
+[[open]]
+repo = "fs-module-packages"
+file = "crates/fs-package-service/src/switch.rs"
+path = "fs_interfaces::module::Context::over"
+count = 1
+reason = "a set install outlives the connection of its command: switch.rs builds the sender of an in_person caller over the job's own connection (advisor 17.12.2026, VIEW-advisor1-set-install-job-connection)"
+removed-by = "fs-kernel-interfaces Context::reconnected (additive, interfaces 0.7.19), then job_sender calls sender.reconnected(&own) and these four entries go"

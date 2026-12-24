@@ -1,0 +1,111 @@
+# Branch CI of fs-release itself (CI before a tag, rule [ZWEIG-CI]): on a push to `unreviewed/**` the Rust gates of THIS branch run
+# (scripts/gates.sh: fmt, clippy pedantic, all tests incl. the workflows* tests, check_rust_rules, lock/yaml checks) next to the `lint` run.
+# Not a reusable workflow: the callable ci.yml / check.yml (the @v0.0.x contracts of other repos) are unchanged. No pull-request trigger (no double run).
+name: branch-ci
+on:
+  push:
+    branches: ['unreviewed/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: branch-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # full history AND tags: released_changelog_sections_equal_their_tags (scripts/test_changelog_released.sh) reads every tag
+      - uses: FreeSynergy-Net/fs-tool-release/actions/setup-rust@628768cb282ad066e2206d4ba604674c35714d4b
+        with:
+          toolchain: pinned
+          components: rustfmt,clippy
+          cache-key: branch-ci
+      # cargo-nextest for the gate `test` (scripts/test-gate.sh), the same version and install action as actions/gates (scripts/nextest.pin)
+      - uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+        with:
+          tool: cargo-nextest@0.9.151
+      - name: tools of the package tests (rpm and cpio, the rpm tests must run and a missing tool is red)
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends rpm cpio
+      - name: gates of this branch (scripts/gates.sh, one rc per gate)
+        id: gates-of-this
+        continue-on-error: true
+        run: scripts/gates.sh "$PWD"
+      - name: configs/nextest.toml is accepted by the real cargo-nextest (scripts/test_nextest_config.sh; needs nextest, so here and not in lint)
+        id: nextest-config
+        continue-on-error: true
+        run: bash scripts/test_nextest_config.sh
+      - name: program-code list may only shrink (fs-ci check-program-code --list-ratchet against origin/main)
+        id: program-code-ratchet
+        continue-on-error: true
+        run: cargo run --locked -q -p fs-tool-ci -- check-program-code . --list-ratchet
+      - name: english-names baseline may only shrink (fs-ci check-english-names --list-ratchet against origin/main)
+        id: english-names-ratchet
+        continue-on-error: true
+        run: cargo run --locked -q -p fs-tool-ci -- check-english-names . --list-ratchet
+      - name: no German word in a name (fs-ci check-english-names, the full gate, a new finding is red even with an untouched baseline)
+        id: english-names
+        continue-on-error: true
+        run: cargo run --locked -q -p fs-tool-ci -- check-english-names .
+      - name: crate-names baseline may only shrink (fs-ci check-crate-names --list-ratchet against origin/main)
+        id: crate-names-ratchet
+        continue-on-error: true
+        run: cargo run --locked -q -p fs-tool-ci -- check-crate-names . --repo fs-tool-release --list-ratchet
+      - name: crate names carry a keyword, a bare fs-<name> only in a program repo, no new use of an old name (fs-ci check-crate-names, a new finding is red even with an untouched baseline)
+        id: crate-names
+        continue-on-error: true
+        run: cargo run --locked -q -p fs-tool-ci -- check-crate-names . --repo fs-tool-release
+      - name: generated pointer members equal the tool output (fs-ci check-pointers; this repo owns no published row, so it is green by itself, the same gate runs in the repos that own pointers through actions/pointer-probe)
+        id: pointers
+        continue-on-error: true
+        run: cargo run --locked -q -p fs-tool-ci -- check-pointers . --repo fs-tool-release
+      - name: iOS list loses nothing without a reason (fs-ci platform-check --list-ratchet against origin/main)
+        id: ios-ratchet
+        continue-on-error: true
+        run: cargo run --locked -q -p fs-tool-ci -- platform-check . --list-ratchet
+      - name: stock of the architecture gate may only shrink (fs-ci gate --list-ratchet against origin/main)
+        id: gate-ratchet
+        continue-on-error: true
+        run: cargo run --locked -q -p fs-tool-ci -- gate . --list-ratchet
+      - name: Collect the results (every step above ran; the job is red when one was)
+        if: always()
+        env:
+          RESULTS: |
+            gates-of-this ${{ steps.gates-of-this.outcome }}
+            nextest-config ${{ steps.nextest-config.outcome }}
+            program-code-ratchet ${{ steps.program-code-ratchet.outcome }}
+            english-names-ratchet ${{ steps.english-names-ratchet.outcome }}
+            english-names ${{ steps.english-names.outcome }}
+            crate-names-ratchet ${{ steps.crate-names-ratchet.outcome }}
+            crate-names ${{ steps.crate-names.outcome }}
+            pointers ${{ steps.pointers.outcome }}
+            ios-ratchet ${{ steps.ios-ratchet.outcome }}
+            gate-ratchet ${{ steps.gate-ratchet.outcome }}
+        run: |
+          red=0
+          list="$(mktemp)"
+          {
+            echo "### Results of this job (one line per step, none stops the others)"
+            while read -r label outcome; do
+              [ -n "$label" ] || continue
+              echo "- $label: $outcome"
+              case "$outcome" in failure|cancelled) red=1 ;; esac
+            done <<< "$RESULTS"
+          } > "$list"
+          cat "$list"
+          cat "$list" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit "$red"
+  # the crates of THIS repo on the list data/ios-green.toml, checked by the reusable job of this branch
+  ios-hold:
+    uses: ./.github/workflows/_platform-check.yml
+    with: { hold: true }

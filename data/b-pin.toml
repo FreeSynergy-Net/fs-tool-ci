@@ -1,0 +1,6 @@
+# data/b-pin.toml: the ONE counted reference from this repo to fs-tool-release (cut tool split, rows of Advisor2 + Advisor3, Strategy 24.12.2026).
+# Two tools still live there: `fs-blueprint` (dissolves, Supervisor decision) and `fs-crate-index` (deleted at R6 of the registry replacement).
+# Every install of them reads `rev` from THIS file and uses it as `--rev "$B_REV"` with `--locked`; never the caller's own sha, never a
+# `workflow_sha` of this repo. A test (crates/fs-tool-ci/tests/b_pin.rs) refuses any other `fs-tool-release` install and a `rev` that is no full sha.
+# Removed when fs-blueprint dissolves and fs-crate-index is deleted (card in CHECKLIST.md).
+rev = "31b1ecccfcc30b7ff4c040cabd62e95b49673b3e"

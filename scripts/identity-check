@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Gate "identity" ([IDENTITAET], docs/usage.md "Identity check before ff"): author AND committer ADDRESS of EVERY commit of <base>..HEAD must be
+# FS_ALLOWED_IDENTITY (default support@freesynergy.net). Names are NOT checked. Names the commit (short SHA), never the address. rc 0 green, 1 hit, 2 usage/git error.
+#   scripts/identity-check [<repo root>] [<base>]   base default: $FS_IDENTITY_BASE, else origin/main
+# CI case (CI or GITHUB_ACTIONS set and not false; GIT_DIR & co refused): the environment (FS_IDENTITY_BASE other than origin/main, FS_ALLOWED_IDENTITY other than the default) can NOT loosen the gate (a caller can set both through
+# `test-env` into GITHUB_ENV): that is rc 1. Only fixture repos of the self tests may name another base, through the LOCAL repo config key freesynergy.identity-test-base
+# (read with `git config --local`: no environment variable, not GIT_CONFIG_*, can set it); the 2nd argument comes from the calling script, not from the environment.
+# No origin/main on the remote (ls-remote rc 2): first check of ALL commits of the branch, visible as "kein main: Erstpruefung". Threat model: protects against MISTAKES, not against someone who can change workflow, toolchain or scripts.
+# --- body (the identity job of .github/workflows/check.yml runs a COPY of the lines below, byte for byte; scripts/test_check_job_identity.sh fails when they differ) ---
+set -uo pipefail
+root="${1:-.}"
+default_id=support@freesynergy.net
+# CI case: GITHUB_ACTIONS (protected in Actions) or CI (settable by a caller through test-env) set and not "false", any case
+ci=0; for v in "${CI:-}" "${GITHUB_ACTIONS:-}"; do case "${v,,}" in ""|false|0) ;; *) ci=1 ;; esac; done
+if [ "$ci" = 1 ]; then
+  for v in GIT_DIR GIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE; do
+    if [ -n "${!v:-}" ]; then echo "identity FAILED: in CI $v must not be set (it would point git at another repo)" >&2; exit 1; fi
+  done
+  if { [ -n "${FS_IDENTITY_BASE:-}" ] && [ "$FS_IDENTITY_BASE" != origin/main ]; } || { [ -n "${FS_ALLOWED_IDENTITY:-}" ] && [ "$FS_ALLOWED_IDENTITY" != "$default_id" ]; }; then
+    echo "identity FAILED: in CI (CI or GITHUB_ACTIONS set) FS_IDENTITY_BASE and FS_ALLOWED_IDENTITY from the environment must not loosen the gate (only origin/main and the fixed identity count)" >&2
+    exit 1
+  fi
+  allowed="$default_id"
+else
+  allowed="${FS_ALLOWED_IDENTITY:-$default_id}"
+fi
+cd "$root" || exit 2
+base="${2:-$(git config --local --get freesynergy.identity-test-base 2>/dev/null)}"
+if [ -z "$base" ]; then
+  if [ "$ci" = 1 ]; then base=origin/main; else base="${FS_IDENTITY_BASE:-origin/main}"; fi
+fi
+# --no-replace-objects: a local `git replace` must not show another commit than the real one
+g() { git --no-replace-objects "$@"; }
+range_base="$base.."
+if ! g rev-parse --verify -q "$base^{commit}" >/dev/null; then
+  # Decision 9f: ONLY the case "main does not exist on the remote" is a first check. Every other missing base (another ref, a fetch or network error, a main that exists but was not fetched) is red as before, never skipped.
+  if [ "$base" != origin/main ]; then echo "identity FAILED: base $base not found (fetch it, never skip)" >&2; exit 2; fi
+  # the token goes ONLY to https://github.com/, never to another host (mirror, Codeberg): no header there
+  # the header goes through git env config (GIT_CONFIG_*), never through argv (not readable in /proc/<pid>/cmdline); URL-scoped key; subshell: nothing leaks into later git calls
+  origin="$(git remote get-url origin 2>/dev/null)"
+  (
+    case "$origin" in https://github.com/*) if [ -n "${GH_TOKEN:-}" ]; then hdr="AUTHORIZATION: basic $(printf "x-access-token:%s" "$GH_TOKEN" | base64 -w0)"; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="$hdr"; fi ;; esac
+    GIT_TERMINAL_PROMPT=0 timeout 120 git ls-remote --exit-code origin main >/dev/null 2>&1
+  ); lrc=$?
+  if [ "$lrc" -ne 2 ]; then echo "identity FAILED: base $base not found and the remote did not say that main does not exist (ls-remote rc $lrc; fetch it, never skip)" >&2; exit 2; fi
+  [ "$(g rev-parse --is-shallow-repository)" = false ] || { echo "identity FAILED: no main and the clone is shallow, the root commit is not known (fetch-depth 0, never skip)" >&2; exit 2; }
+  [ -n "$(g rev-list --max-parents=0 HEAD)" ] || { echo "identity FAILED: no main and no root commit of the branch found (never skip)" >&2; exit 2; }
+  range_base=""
+  echo "identity NOTICE: kein main: Erstpruefung (main does not exist on the remote; ALL commits of the branch from its root commit are checked)"
+  [ "$ci" = 1 ] && echo "::notice::identity: kein main: Erstpruefung (all commits of the branch are checked)"
+fi
+# Fields are separated by TAB (%x09), never by blank: an address with a blank must not shift the fields. A TAB or line break inside an address changes the line or field count: red as well.
+# pull_request in CI: the checkout may be the merge commit of GitHub (committer GitHub); then (only if HEAD is GITHUB_SHA, the merge commit of GitHub) the tip is the PR head, its 2nd parent, the same range as the job identity
+tip=HEAD; if [ "$ci" = 1 ] && [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "$(g rev-parse HEAD)" = "${GITHUB_SHA:-}" ] && g rev-parse --verify -q 'HEAD^2^{commit}' >/dev/null; then tip='HEAD^2'; fi
+hits="$(g log --format='%h%x09%ae%x09%ce' "${range_base}$tip")" || exit 2
+n="$(g rev-list --count "${range_base}$tip")" || exit 2
+bad="$(awk -F'\t' -v ok="$allowed" 'NF != 3 || $2 != ok || $3 != ok { print $1 }' <<<"$hits")"
+[ "$(grep -c . <<<"$hits")" -eq "$n" ] || bad="$bad count-mismatch"
+if [ -n "$bad" ]; then
+  echo "identity FAILED: commits with author or committer other than FS_ALLOWED_IDENTITY: $(tr '\n' ' ' <<<"$bad")" >&2
+  echo "rewrite the branch as a NEW branch -rN with an equal tree (workflow branch-rewrite), never main or a public tag" >&2
+  exit 1
+fi
+echo "identity ok: $(grep -c . <<<"$hits") commit(s) in ${range_base:-(root of the branch)..}$tip, author and committer = FS_ALLOWED_IDENTITY"
