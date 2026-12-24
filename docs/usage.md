@@ -160,6 +160,8 @@ jobs:
       GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
 ```
 
+The wait of `actions/tag-check` takes its evidence from the workflow file AT the tagged commit: the run of that file for exactly this tag push must be green. So every change of a file named in `actions/tag-check/check-workflows.tsv` (for this repository `branch-ci.yml`, for every other repository `check.yml`) is security class and needs its rows like a gate change. The table ships with the pinned action; an action without its table stops at once ("table missing").
+
 The caller must grant these permissions; a called workflow can never have more than its caller (without `actions: read` the release run does not start).
 
 **The check run of the tag.** Before anything is built, approved or published, `plan` waits (up to 150 min) for the run of the caller's `.github/workflows/check.yml`

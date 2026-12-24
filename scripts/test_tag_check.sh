@@ -33,6 +33,7 @@ t "table: fs-tool-ci does not accept a lint.yml run" 1 "missing, waiting" '[]' "
 t "table: a path with an @ref suffix still counts" 0 "is green" '[]' "$(run 1 completed '"success"' v1.0.0 push abc "$BC@refs/tags/v1.0.0")" GITHUB_REPOSITORY=$CI
 t "table: red branch-ci run fails at once" 1 "branch-ci.yml of tag v1.0.0 ended with 'failure'" '[]' "$(run 1 completed '"failure"' v1.0.0 push abc $BC)" GITHUB_REPOSITORY=$CI
 t "table: another repository still waits for check.yml (a branch-ci run does not count)" 1 "missing, waiting" '[]' "$(run 1 completed '"success"' v1.0.0 push abc $BC)"
+t "table: a missing table dies at once, no waiting" 1 "table missing" '[]' "$(run 1 completed '"success"')" GITHUB_ACTION_PATH="$tmp/no-such-dir"
 t "table: the caller cannot choose the file (WF_PATH in the environment is ignored)" 1 "missing, waiting" '[]' "$(run 1 completed '"success"' v1.0.0 push abc .github/workflows/lint.yml)" GITHUB_REPOSITORY=$CI WF_PATH=.github/workflows/lint.yml
 python3 -I - "$repo/.github/workflows/release.yml" <<'PY' && echo "ok   release.yml: the wait is in plan, before every other job" || { echo "FAIL release.yml structure"; fails=$((fails + 1)); }
 import sys, yaml

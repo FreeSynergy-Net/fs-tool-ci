@@ -1,5 +1,5 @@
 name: tag-check
-description: "Wait for the check run of this very tag (check.yml of the calling repo) and refuse the release unless it is green. Needs actions: read."
+description: "Wait for the check run of this very tag (the check workflow of the repository, from the closed table of this action; default check.yml) and refuse the release unless it is green. Needs actions: read."
 inputs:
   tag: { description: "Tag that is released", required: true }
   dry-run: { description: "true only matters outside a tag run: nothing is published, nothing to wait for", default: "false" }

@@ -13,7 +13,8 @@ fi
 # Which workflow file is the check of this repository: a CLOSED table that lives next to this script, i.e. in the pinned version of the action
 # (the `uses:` sha of release.yml), never in the checkout of the caller and never an input of the caller. Default: check.yml.
 table="${GITHUB_ACTION_PATH:-$(dirname "${BASH_SOURCE[0]}")}/check-workflows.tsv"
-WF_PATH=$(awk -F'\t' -v r="$GITHUB_REPOSITORY" '$1 == r { print $2; exit }' "$table" 2>/dev/null || true)
+[ -f "$table" ] || die "table missing: $table (it ships with the pinned action; an action without it is broken, nothing is waited for)"
+WF_PATH=$(awk -F'\t' -v r="$GITHUB_REPOSITORY" '$1 == r { print $2; exit }' "$table") || die "table unreadable: $table"
 WF_PATH="${WF_PATH:-.github/workflows/check.yml}"
 case "$WF_PATH" in .github/workflows/*.yml) ;; *) die "the table names no workflow file: $WF_PATH" ;; esac
 WF_FILE="${WF_PATH##*/}"
