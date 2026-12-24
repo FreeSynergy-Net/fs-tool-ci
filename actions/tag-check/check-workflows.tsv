@@ -1,0 +1,2 @@
+# repository	workflow file whose push run of the tag must be green (closed table of the pinned tag-check; default for a repository not listed: .github/workflows/check.yml). An entry is security class.
+FreeSynergy-Net/fs-tool-ci	.github/workflows/branch-ci.yml

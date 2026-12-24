@@ -4,8 +4,8 @@
 set -uo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; fails=0
 printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *matching-refs*) f=$FIX/refs ;; *) f=$FIX/runs ;; esac' '[ -f "$f" ] || exit 1' 'while [ "$1" != --jq ]; do shift; done' 'jq -r "$2" "$f"' >"$tmp/gh"; chmod +x "$tmp/gh"
-# run <number> <status> <conclusion> [head_branch] [event] [head_sha]
-run() { printf '{"run_number":%s,"status":"%s","conclusion":%s,"head_branch":"%s","event":"%s","head_sha":"%s"}' "$1" "$2" "$3" "${4:-v1.0.0}" "${5:-push}" "${6:-abc}"; }
+# run <number> <status> <conclusion> [head_branch] [event] [head_sha] [path]
+run() { printf '{"run_number":%s,"status":"%s","conclusion":%s,"head_branch":"%s","event":"%s","head_sha":"%s","path":"%s"}' "$1" "$2" "$3" "${4:-v1.0.0}" "${5:-push}" "${6:-abc}" "${7:-.github/workflows/check.yml}"; }
 # t <label> <want rc> <text> <refs json or -> <runs, comma separated, or -> [env...]
 t() { local label="$1" want="$2" text="$3" rc; rm -rf "$tmp/fix"; mkdir "$tmp/fix"; [ "$4" = - ] || echo "$4" >"$tmp/fix/refs"; [ "$5" = - ] || echo "{\"workflow_runs\":[$5]}" >"$tmp/fix/runs"; shift 5
   env PATH="$tmp:$PATH" FIX="$tmp/fix" GITHUB_REPOSITORY=O/r GITHUB_SHA=abc GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v1.0.0 TAG=v1.0.0 WAIT_SECONDS=1 PAUSE_SECONDS=1 "$@" bash "$repo/actions/tag-check/wait.sh" >"$tmp/out" 2>&1; rc=$?
@@ -25,6 +25,15 @@ t "API error on the branches never passes" 1 "api-error, waiting" - "$(run 1 com
 t "branch run, publishing: refused" 1 "not a tag run" '[]' - GITHUB_REF_TYPE=branch
 t "branch run, dry-run: nothing to wait for" 0 "nothing is published" '[]' - GITHUB_REF_TYPE=branch DRY_RUN=true
 t "another tag than the run's is refused" 1 "is released from the run of" '[]' "$(run 1 completed '"success"')" TAG=v0.9.0
+# the closed table (actions/tag-check/check-workflows.tsv): FreeSynergy-Net/fs-tool-ci waits for branch-ci.yml, every other repository for check.yml
+CI=FreeSynergy-Net/fs-tool-ci; BC=.github/workflows/branch-ci.yml
+t "table: fs-tool-ci passes on its branch-ci run" 0 "branch-ci.yml of tag v1.0.0 is green" '[]' "$(run 1 completed '"success"' v1.0.0 push abc $BC)" GITHUB_REPOSITORY=$CI
+t "table: fs-tool-ci does not accept a check.yml run" 1 "missing, waiting" '[]' "$(run 1 completed '"success"')" GITHUB_REPOSITORY=$CI
+t "table: fs-tool-ci does not accept a lint.yml run" 1 "missing, waiting" '[]' "$(run 1 completed '"success"' v1.0.0 push abc .github/workflows/lint.yml)" GITHUB_REPOSITORY=$CI
+t "table: a path with an @ref suffix still counts" 0 "is green" '[]' "$(run 1 completed '"success"' v1.0.0 push abc "$BC@refs/tags/v1.0.0")" GITHUB_REPOSITORY=$CI
+t "table: red branch-ci run fails at once" 1 "branch-ci.yml of tag v1.0.0 ended with 'failure'" '[]' "$(run 1 completed '"failure"' v1.0.0 push abc $BC)" GITHUB_REPOSITORY=$CI
+t "table: another repository still waits for check.yml (a branch-ci run does not count)" 1 "missing, waiting" '[]' "$(run 1 completed '"success"' v1.0.0 push abc $BC)"
+t "table: the caller cannot choose the file (WF_PATH in the environment is ignored)" 1 "missing, waiting" '[]' "$(run 1 completed '"success"' v1.0.0 push abc .github/workflows/lint.yml)" GITHUB_REPOSITORY=$CI WF_PATH=.github/workflows/lint.yml
 python3 -I - "$repo/.github/workflows/release.yml" <<'PY' && echo "ok   release.yml: the wait is in plan, before every other job" || { echo "FAIL release.yml structure"; fails=$((fails + 1)); }
 import sys, yaml
 jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]

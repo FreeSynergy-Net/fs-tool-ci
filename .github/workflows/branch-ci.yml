@@ -5,6 +5,7 @@ name: branch-ci
 on:
   push:
     branches: ['unreviewed/**']
+    tags: ['v*']   # the tag-check of release.yml waits for the push run of THIS file for a tag of this repository (actions/tag-check/check-workflows.tsv)
 
 permissions:
   contents: read
