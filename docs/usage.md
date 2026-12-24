@@ -164,7 +164,7 @@ The wait of `actions/tag-check` takes its evidence from the workflow file AT the
 
 The caller must grant these permissions; a called workflow can never have more than its caller (without `actions: read` the release run does not start).
 
-**The check run of the tag.** Before anything is built, approved or published, `plan` waits (up to 150 min) for the run of the caller's `.github/workflows/check.yml`
+**The check run of the tag.** Before anything is built, approved or published, `plan` waits (up to 150 min) for the run of the check workflow of the repository (`.github/workflows/check.yml`, or the file the closed table `actions/tag-check/check-workflows.tsv` of the pinned action names for it)
 that the push of this very tag started (it runs the `release` test profile). Green releases; any other end fails at once; missing, running or an API error waits and then fails.
 So `check.yml` must run on tag pushes. A branch with the name of the tag, and a publishing run that is not the run of the tag, are refused. Check re-run green: re-run the failed release job.
 Full examples: [`examples/callers/`](../examples/callers/) (fs-capnpc as CLI, fs-registry as daemon with OCI image).
