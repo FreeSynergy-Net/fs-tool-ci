@@ -67,7 +67,7 @@ fn pinned_installs_and_non_installs_are_green() {
         // the old owner stays accepted until part 2 of the address wave is done
         "      - uses: FreeSynergy/fs-release/actions/sbom@e596ed65e56e5cdca1a9a453d0f12f7bc4b2edf7",
         // this repository names no tag while it has none: its own pins are commits of its main
-        "      - uses: FreeSynergy-Net/fs-tool-ci/actions/tag-check@9f3b5ec53dc28d7786caa2d04a54239c99a228c2",
+        "      - uses: FreeSynergy-Net/fs-tool-ci/actions/tag-check@0bd1795b5eb5faec8f5267219bbb1153eb1fb6f6",
         "      - uses: ./release/actions/setup-rust",
     ];
     for l in green {
