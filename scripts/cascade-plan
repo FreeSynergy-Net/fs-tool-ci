@@ -7,7 +7,7 @@
 Input is the result of `cascade-state` (`links`, `done`, `trigger`). For every Glied that is not done: a blobless clone of main (own temp folder), every Cargo.toml,
 every git dependency on a FreeSynergy repo (`tag` AND `rev`): the owner repo is the repo of the git URL. Edges = owner repos that are Glieder (a dependency on a repo of the same
 Glied is none); the trigger repo fs-types is a known owner. Sorted topologically with the stable tie order of the `links` list (the first Glied of the list whose dependencies are all done).
-A dependency on a FreeSynergy repo that is neither a Glied, fs-types nor a KNOWN FOREIGN SOURCE (workflows/cascade-foreign-sources.txt, e.g. the Blinc patch repos), a crate that comes from a repo
+A dependency on a FreeSynergy repo that is neither a Glied, fs-types nor a KNOWN FOREIGN SOURCE (data/cascade-foreign-sources.txt, e.g. the Blinc patch repos), a crate that comes from a repo
 that is not its owner and cannot be moved by the lift (only the crate `fs-types` is moved from the repo fs-interfaces) and a cycle are `findings` (the cascade stops, nothing is guessed).
 `[patch]` tables are not read (a patch source is no dependency edge).
 Result JSON: {status, red, trigger, offen:[{repo, art, tag, allow, special, dependent, rev_pins, wrong_sources, foreign_sources}], done, edge_map, findings}.
@@ -62,7 +62,7 @@ def order(offen, edge_map, done):
 def main(argv):
     p = argparse.ArgumentParser()
     p.add_argument("--lage", required=True)
-    p.add_argument("--foreign-sources", "--fremdquellen", default=os.path.join(HERE, "..", "workflows", "cascade-foreign-sources.txt"))
+    p.add_argument("--foreign-sources", "--fremdquellen", default=os.path.join(HERE, "..", "data", "cascade-foreign-sources.txt"))
     a = p.parse_args(argv)
     try:
         lage = kio.load_json(a.lage)
