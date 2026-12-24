@@ -36,5 +36,6 @@ git checkout -q main; git checkout -q -b unreviewed/c; echo x >other.md; echo c5
 git clone -q --depth 1 --branch unreviewed/c "file://$origin" "$tmp/shallow3" 2>/dev/null
 chk false "checklist plus another file" "$tmp/shallow3"
 # 5. not a repository: false
-mkdir "$tmp/none"; chk false "not a git repo" "$tmp/none"
+# the test folder lives inside this repository: without a ceiling git finds the CHECKOUT above it, and on a checklist-only branch the gate answers true
+mkdir "$tmp/none"; GIT_CEILING_DIRECTORIES="$tmp" chk false "not a git repo" "$tmp/none"
 if [ "$fails" -eq 0 ]; then echo "test_semver_light: all ok"; else echo "test_semver_light: $fails FAILED"; exit 1; fi
