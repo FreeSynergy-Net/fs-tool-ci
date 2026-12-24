@@ -12,6 +12,9 @@ use fs_tool_sys::owner::OWNERS;
 
 use crate::address::uses_line::REPO_NAMES;
 
+/// This repository: it names no tag in a comment while it has no tag (its pins name a commit of its own `main`).
+const THIS_REPO: &str = "fs-tool-ci";
+
 /// `name@MAJOR.MINOR.PATCH` with a crate name of `[a-z0-9_-]`.
 fn is_pinned(tool: &str) -> bool {
     let Some((name, ver)) = tool.split_once('@') else {
@@ -120,6 +123,7 @@ fn uses_line(line: &str) -> Option<String> {
     let own = OWNERS.iter().any(|o| {
         REPO_NAMES
             .iter()
+            .chain(&[THIS_REPO])
             .any(|r| name.starts_with(&format!("{o}/{r}/")))
     });
     (!own && comment.trim().is_empty())

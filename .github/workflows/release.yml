@@ -83,7 +83,7 @@ jobs:
           macos-formats: ${{ inputs.macos-formats }}
       # Nothing is built, approved or published before the tag's own check run is green: every job below needs a successful `plan`
       # (it sits before signing-check, so a person is never asked to approve a release that may still turn red).
-      - uses: FreeSynergy-Net/fs-tool-release/actions/tag-check@628768cb282ad066e2206d4ba604674c35714d4b
+      - uses: FreeSynergy-Net/fs-tool-ci/actions/tag-check@9f3b5ec53dc28d7786caa2d04a54239c99a228c2
         with:
           tag: ${{ fromJSON(steps.plan.outputs.plan).tag }}
           dry-run: ${{ inputs.dry-run }}
