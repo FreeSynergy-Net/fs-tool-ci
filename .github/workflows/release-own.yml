@@ -1,0 +1,32 @@
+# The release of THIS repo's own binary `fs-ci` (the first tag and every tag after it): a caller of the reusable release.yml of this repo.
+# A tag run builds fs-ci for Linux x86_64 only (the one runner platform of the gates), signs and attests it (build provenance, OIDC); the package
+# and its attestation are what the checks of the other repos download instead of compiling fs-ci on every run (card "CI wall time").
+# The signing key lives in the environment `release-signing` of this repo (approved by the human owner); without it nothing is published.
+name: release-own
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  actions: read   # the release waits for the check run of the tag
+  contents: write
+  id-token: write
+  attestations: write
+  packages: write   # required by the container job of the reusable workflow (GitHub checks it even when skipped)
+
+jobs:
+  release:
+    uses: ./.github/workflows/release.yml
+    with:
+      binaries: fs-ci
+      kind: cli
+      name: fs-ci
+      cargo-package: fs-tool-ci
+      description: The CI tool of the FreeSynergy organisation (gates, release plan, platform check)
+      linux-targets: x86_64
+      windows-targets: ""
+      macos: false
+      container: false
+    secrets:
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}

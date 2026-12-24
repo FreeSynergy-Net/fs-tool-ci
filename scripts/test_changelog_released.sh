@@ -17,7 +17,7 @@ fails=0
 # Tags whose CHANGELOG (at that tag) has no `## X.Y.Z` section of its own, so there is nothing to compare; the current CHANGELOG must still have the
 # section. v0.0.1 is the first tag, tagged before the CHANGELOG got per-version sections. Every other tag WITHOUT its own section is red;
 # an entry here whose tag HAS a section is red too (stale exception).
-NO_OWN_SECTION=" v0.0.1 "
+NO_OWN_SECTION=" "
 
 tags="$(git -C "$repo" tag -l 'v[0-9]*' | sort -V)"
 if [ -z "$tags" ]; then echo "skipped: no tag v* in this clone, the released sections cannot be checked (not green; fetch the tags)"; exit 2; fi
