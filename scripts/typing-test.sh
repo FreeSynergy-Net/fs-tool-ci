@@ -20,7 +20,7 @@
 #   TT_PHASE     "latency": only type a text and count stalls (typing-test/stau.py), no pictures
 #   TT_BACKEND   virtual (default) or nested (a window in the running compositor, no input goes to the host)
 #   TT_SOCKET    Wayland socket name (default tt-<pid>, so tests can run side by side)
-#   TT_INJECT    prebuilt fs-typing-inject (default: built with cargo into the user cache; edition 2024, needs crates)
+#   TT_INJECT    prebuilt fs-tool-typing-inject (default: built with cargo into the user cache; edition 2024, needs crates)
 # The test runs with its own runtime directory, a private D-Bus, no DISPLAY and the toolkits set to Wayland only.
 # Exit code: 0 all checks pass, 1 a check failed, 2 the test itself could not run.
 set -euo pipefail
@@ -48,18 +48,18 @@ rm -rf "$OUT/shots" "$OUT"/*.log "$OUT/result.json" "$OUT/junit.xml" "$OUT"/.ses
 mkdir -p "$OUT/shots"
 
 if [ -z "${TT_INJECT:-}" ]; then
-  cache="${XDG_CACHE_HOME:-$HOME/.cache}/fs-typing-inject"
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/fs-tool-typing-inject"
   CARGO_TARGET_DIR="$cache" cargo build --release --locked --quiet --manifest-path "$HERE/typing-test/inject/Cargo.toml"
-  TT_INJECT="$cache/release/fs-typing-inject"
+  TT_INJECT="$cache/release/fs-tool-typing-inject"
 fi
 TT_INJECT="$(readlink -f "$TT_INJECT")"
 
 # KWin only lets a program use fake input when its desktop file says so; the file points at the inject binary.
 mkdir -p "$OUT/.xdg/applications"
-cat > "$OUT/.xdg/applications/fs-typing-inject.desktop" <<DESK
+cat > "$OUT/.xdg/applications/fs-tool-typing-inject.desktop" <<DESK
 [Desktop Entry]
 Type=Application
-Name=fs-typing-inject
+Name=fs-tool-typing-inject
 Exec=$TT_INJECT
 X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input
 NoDisplay=true

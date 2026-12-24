@@ -1,4 +1,4 @@
-//! Pattern: Specification (module list of the gate `program-code`: a program repo holds no code; the predicate itself is the crate `fs-program-rule`, the list in `legacy`, the command in `run`).
+//! Pattern: Specification (module list of the gate `program-code`: a program repo holds no code; the predicate itself is the crate `fs-tool-program-rule`, the list in `legacy`, the command in `run`).
 
 mod data_repo;
 mod families;

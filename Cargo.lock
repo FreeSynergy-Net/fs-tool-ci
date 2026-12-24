@@ -357,47 +357,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fs-neutral-check"
-version = "0.0.18"
-dependencies = [
- "cargo_metadata",
- "globset",
- "tempfile",
- "toml 0.9.12+spec-1.1.0",
- "walkdir",
-]
-
-[[package]]
-name = "fs-program-rule"
-version = "0.0.18"
-
-[[package]]
-name = "fs-texts-pack"
-version = "0.0.18"
-dependencies = [
- "icu",
- "icu_calendar",
- "icu_calendar_data",
- "icu_datetime",
- "icu_datetime_data",
- "icu_decimal",
- "icu_decimal_data",
- "icu_locale",
- "icu_provider",
- "icu_provider_blob",
- "icu_provider_export",
- "mf2",
- "mf2-catalog",
- "mf2-locale-data",
- "mf2-model",
- "mf2-syntax",
- "serde_json",
- "tempfile",
- "toml_edit",
- "zerovec",
-]
-
-[[package]]
 name = "fs-tool-allow-list"
 version = "0.0.1"
 dependencies = [
@@ -435,13 +394,13 @@ version = "0.0.1"
 dependencies = [
  "cargo-lock",
  "clap",
- "fs-neutral-check",
- "fs-program-rule",
- "fs-texts-pack",
  "fs-tool-allow-list",
  "fs-tool-architecture-check",
+ "fs-tool-neutral-check",
  "fs-tool-pointer-text",
+ "fs-tool-program-rule",
  "fs-tool-sys",
+ "fs-tool-texts-pack",
  "serde",
  "serde_json",
  "serde_norway",
@@ -461,6 +420,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fs-tool-neutral-check"
+version = "0.0.18"
+dependencies = [
+ "cargo_metadata",
+ "globset",
+ "tempfile",
+ "toml 0.9.12+spec-1.1.0",
+ "walkdir",
+]
+
+[[package]]
 name = "fs-tool-pointer-text"
 version = "0.0.1"
 dependencies = [
@@ -468,8 +438,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "fs-tool-program-rule"
+version = "0.0.18"
+
+[[package]]
 name = "fs-tool-sys"
 version = "0.0.1"
+
+[[package]]
+name = "fs-tool-texts-pack"
+version = "0.0.18"
+dependencies = [
+ "icu",
+ "icu_calendar",
+ "icu_calendar_data",
+ "icu_datetime",
+ "icu_datetime_data",
+ "icu_decimal",
+ "icu_decimal_data",
+ "icu_locale",
+ "icu_provider",
+ "icu_provider_blob",
+ "icu_provider_export",
+ "mf2",
+ "mf2-catalog",
+ "mf2-locale-data",
+ "mf2-model",
+ "mf2-syntax",
+ "serde_json",
+ "tempfile",
+ "toml_edit",
+ "zerovec",
+]
 
 [[package]]
 name = "getrandom"

@@ -1,0 +1,186 @@
+# Probe: a PLANNED windows leg that is not green (here red on purpose AFTER it uploaded its package, like the real build/smoke split) must hold finalize back: nothing is published, so `gh run rerun --failed` can complete the tag (CLAUDE.md section 4, Windows always on; the tag of fs-tool-capture v0.0.5/v0.0.6 was burned when Linux published alone). An OPTIONAL target (macos) that is red must not hold finalize back, and its package must
+# not reach dist. The `if:` of `finalize` is the one of release.yml, word for word, and the block `select-dist` is the one of _release-finalize.yml
+# (scripts/test_finalize_condition.sh compares both and evaluates the real condition on a table of cases and mutants). It does NOT call release.yml (that would sign, draft and
+# publish a tag): only the needs/if logic and the package selection run here.
+# Three cases in one run: (1) linux green, windows (planned) red: finalize MUST NOT run; (2) linux red (`linux-neg`): finalize-neg MUST NOT run; (3) linux green, windows green (`windows-ok`), macos red (`macos-red`): finalize-opt MUST run.
+# The job `verdict` is green only when all three behaved as wanted and windows stayed visibly red. Proving the re-run completes the tag (the skipped finalize runs as a dependent after `gh run rerun --failed`) is done once live on this probe before the first real tag relies on it.
+# The push trigger exists because a workflow_dispatch needs the workflow on the default branch; after the merge the entry for the branch is harmless (the branch is gone).
+name: win-finalize-probe
+on:
+  workflow_dispatch:
+    inputs:
+      unused: { description: "none", default: "" }
+  push:
+    branches: [unreviewed/win-finalize, unreviewed/win-finalize-r2]
+    paths: [".github/workflows/win-finalize-probe.yml", ".github/workflows/release.yml", ".github/workflows/_release-finalize.yml", "actions/draft-release/**", "scripts/test_finalize_condition.sh"]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.p.outputs.plan }}
+    steps:
+      - id: p
+        run: echo 'plan={"library":false,"has_linux":true,"has_windows":true}' >> "$GITHUB_OUTPUT"
+
+  signing-check:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "signing check ok (stand-in)"
+
+  linux:
+    needs: [plan, signing-check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: mkdir dist && echo linux > dist/linux.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-linux-x86_64
+          path: dist/*
+
+  windows:
+    needs: [plan, signing-check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: mkdir dist && echo windows > dist/windows.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-windows-x86_64
+          path: dist/*
+      - run: echo "::error::windows smoke red on purpose (probe)"; exit 1
+
+  macos:
+    needs: [plan, signing-check]
+    if: ${{ fromJSON(needs.plan.outputs.plan).library }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "never runs (the plan says library=false, so the job is skipped on purpose)"
+
+  finalize:
+    needs: [plan, signing-check, linux, windows, macos]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !fromJSON(needs.plan.outputs.plan).library && !contains(fromJSON('["failure","cancelled"]'), needs.signing-check.result) && (needs.linux.result == 'success' || (!fromJSON(needs.plan.outputs.plan).has_linux && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled'))) && (!fromJSON(needs.plan.outputs.plan).has_windows || needs.windows.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      EXTRA_TARGETS: windows=${{ needs.windows.result }} macos=${{ needs.macos.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # >>> select-dist (the probe win-finalize-probe.yml carries the same block; scripts/test_finalize_condition.sh compares them)
+      # Only the packages of targets that ended `success` are signed and published: the Windows `build` job uploads its package BEFORE the separate `smoke` job runs,
+      # so a red target can have a package. linux (or no linux) is the base. EXTRA_TARGETS empty = fail closed: only the linux packages (release.yml always passes the results).
+      - name: packages of linux
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-linux-*
+          merge-multiple: true
+          path: dist
+      - name: package of arch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-arch
+          merge-multiple: true
+          path: dist
+      - name: packages of windows (only when it ended success)
+        if: contains(env.EXTRA_TARGETS, 'windows=success')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-windows-*
+          merge-multiple: true
+          path: dist
+      - name: packages of macos (only when it ended success)
+        if: contains(env.EXTRA_TARGETS, 'macos=success')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-macos-*
+          merge-multiple: true
+          path: dist
+      - name: packages of flatpak (only when it ended success)
+        if: contains(env.EXTRA_TARGETS, 'flatpak=success')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-flatpak-*
+          merge-multiple: true
+          path: dist
+      - name: packages of container (only when it ended success)
+        if: contains(env.EXTRA_TARGETS, 'container=success')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-container
+          merge-multiple: true
+          path: dist
+      # <<< select-dist
+      - name: only the package of the green target is in dist
+        run: |
+          ls dist
+          test -f dist/linux.txt
+          ! test -e dist/windows.txt
+      - name: release notes section for the additional targets (the real results)
+        run: bash actions/draft-release/extra-targets.sh | tee notes.md
+
+  linux-neg:
+    needs: [plan, signing-check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "::error::linux red on purpose (probe, case 2)"; exit 1
+
+  finalize-neg:
+    needs: [plan, signing-check, linux-neg, windows]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !fromJSON(needs.plan.outputs.plan).library && !contains(fromJSON('["failure","cancelled"]'), needs.signing-check.result) && (needs.linux-neg.result == 'success' || (!fromJSON(needs.plan.outputs.plan).has_linux && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled'))) && (!fromJSON(needs.plan.outputs.plan).has_windows || needs.windows.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "::error::finalize ran although linux was red"; exit 1
+
+  windows-ok:
+    needs: [plan, signing-check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "windows green (probe, case 3)"
+
+  macos-red:
+    needs: [plan, signing-check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "::error::macos red on purpose (probe, case 3, an optional target)"; exit 1
+
+  finalize-opt:
+    needs: [plan, signing-check, linux, windows-ok, macos-red]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !fromJSON(needs.plan.outputs.plan).library && !contains(fromJSON('["failure","cancelled"]'), needs.signing-check.result) && (needs.linux.result == 'success' || (!fromJSON(needs.plan.outputs.plan).has_linux && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled'))) && (!fromJSON(needs.plan.outputs.plan).has_windows || needs.windows-ok.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "ok - the optional macos target is red, finalize still ran (windows green)"
+
+  verdict:
+    needs: [linux, windows, finalize, finalize-neg, finalize-opt]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: the run behaved as wanted
+        env:
+          LINUX: ${{ needs.linux.result }}
+          WINDOWS: ${{ needs.windows.result }}
+          FINALIZE: ${{ needs.finalize.result }}
+          FINALIZE_NEG: ${{ needs.finalize-neg.result }}
+          FINALIZE_OPT: ${{ needs.finalize-opt.result }}
+        run: |
+          echo "linux=$LINUX windows=$WINDOWS finalize=$FINALIZE finalize-neg=$FINALIZE_NEG finalize-opt=$FINALIZE_OPT"
+          [ "$WINDOWS" = failure ] || { echo "::error::windows must stay visibly red"; exit 1; }
+          [ "$FINALIZE" = skipped ] || { echo "::error::case 1: finalize is $FINALIZE, wanted skipped (a planned windows leg is red: nothing may be published)"; exit 1; }
+          [ "$FINALIZE_OPT" = success ] || { echo "::error::case 3: finalize-opt is $FINALIZE_OPT, wanted success (an optional target red does not hold Linux back)"; exit 1; }
+          [ "$FINALIZE_NEG" = skipped ] || { echo "::error::case 2: finalize-neg is $FINALIZE_NEG, wanted skipped"; exit 1; }
+          echo "ok: planned windows red, finalize did not run; linux red, finalize did not run; optional macos red, finalize ran"

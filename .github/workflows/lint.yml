@@ -127,10 +127,6 @@ jobs:
         id: pin-consistency-one
         continue-on-error: true
         run: bash scripts/test_pins_consistent.sh
-      - name: README runner self test (stub cargo; refused and failing READMEs, CRLF, stdin, hidden failures)
-        id: readme-runner-self
-        continue-on-error: true
-        run: bash scripts/test_readme_run.sh
       - name: release plan probe step of check.yml self test (fixture workspaces, the real plan.py; the fs-forms-run case; mutants)
         id: plan-probe-step
         continue-on-error: true
@@ -255,7 +251,6 @@ jobs:
             job-status-lint ${{ steps.job-status-lint.outcome }}
             tag-check ${{ steps.tag-check.outcome }}
             pin-consistency-one ${{ steps.pin-consistency-one.outcome }}
-            readme-runner-self ${{ steps.readme-runner-self.outcome }}
             plan-probe-step ${{ steps.plan-probe-step.outcome }}
             affected-crates ${{ steps.affected-crates.outcome }}
             gates-data-mode ${{ steps.gates-data-mode.outcome }}

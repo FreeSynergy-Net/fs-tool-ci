@@ -1,7 +1,7 @@
 # Workspace of the developer tool that lives in this repo (ADR 0063). The packaging scripts and actions stay as they are.
 [workspace]
 resolver = "2"
-members = ["crates/fs-program-rule", "crates/fs-texts-pack", "crates/fs-tool-sys", "crates/fs-tool-allow-list", "crates/fs-tool-ci", "crates/fs-neutral-check", "crates/fs-tool-gate-check", "crates/fs-tool-bin-build", "crates/fs-tool-architecture-check", "crates/fs-tool-pointer-text"]
+members = ["crates/fs-tool-program-rule", "crates/fs-tool-texts-pack", "crates/fs-tool-sys", "crates/fs-tool-allow-list", "crates/fs-tool-ci", "crates/fs-tool-neutral-check", "crates/fs-tool-gate-check", "crates/fs-tool-bin-build", "crates/fs-tool-architecture-check", "crates/fs-tool-pointer-text"]
 
 [workspace.package]
 edition = "2021"

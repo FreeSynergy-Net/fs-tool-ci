@@ -1,6 +1,6 @@
 //! Pattern: Specification (types of the gate `program-code`: one finding per forbidden file, the counts the list is held against).
 
-use fs_program_rule::Forbidden;
+use fs_tool_program_rule::Forbidden;
 
 /// How a finding counts: `Red` makes rc 1, `Warn` is only printed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

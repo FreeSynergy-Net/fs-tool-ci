@@ -1,6 +1,6 @@
 //! Pattern: Facade (`fs-release check-program-code [dir] --repo-id N --repo NAME [--list FILE] [--list-ratchet]`: the gate "a program repo holds no code" over a checkout, one line per finding; rc 0 clean or within the list, rc 1 a finding, rc 2 bad input).
 //!
-//! The mode is not an input: a repo that is not in the list is blocked at once, a listed one is held to its numbers. The rule itself is `fs-program-rule`
+//! The mode is not an input: a repo that is not in the list is blocked at once, a listed one is held to its numbers. The rule itself is `fs-tool-program-rule`
 //! (the same predicate as `fs-blueprint check`, rule `code-in-program`); no `[[exception]]` is read here, because none counts (CLAUDE.md section 12).
 
 use std::fs;
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clap::Args;
-use fs_program_rule::is_bare_program_name;
+use fs_tool_program_rule::is_bare_program_name;
 
 use super::families::{ratchet as families_ratchet, Families};
 use super::kinds::Kinds;

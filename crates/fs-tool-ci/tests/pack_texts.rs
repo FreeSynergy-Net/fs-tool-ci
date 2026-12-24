@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn data() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../fs-texts-pack/tests/data")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../fs-tool-texts-pack/tests/data")
 }
 
 fn run(sources: &Path, out: &Path, extra: &[&str]) -> (i32, String) {

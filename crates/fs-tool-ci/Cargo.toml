@@ -13,11 +13,11 @@ path = "src/main.rs"
 
 [dependencies]
 fs-tool-sys = { path = "../fs-tool-sys" }
-fs-texts-pack = { path = "../fs-texts-pack" }
-fs-program-rule = { path = "../fs-program-rule" }
+fs-tool-texts-pack = { path = "../fs-tool-texts-pack" }
+fs-tool-program-rule = { path = "../fs-tool-program-rule" }
 fs-tool-architecture-check = { path = "../fs-tool-architecture-check" }
 fs-tool-pointer-text = { path = "../fs-tool-pointer-text" }
-fs-neutral-check = { path = "../fs-neutral-check" }
+fs-tool-neutral-check = { path = "../fs-tool-neutral-check" }
 # the one reader of the registry allow list (the own-crates gate reads the packages of its lines)
 fs-tool-allow-list = { path = "../fs-tool-allow-list" }
 clap = { version = "4", features = ["derive"] }

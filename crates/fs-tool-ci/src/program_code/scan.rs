@@ -1,9 +1,9 @@
-//! Pattern: Specification (the scan: every file of the checkout is put to the predicate of `fs-program-rule`, forbidden ones are listed, the source among them is counted with its lines; the rest is data or only a hint).
+//! Pattern: Specification (the scan: every file of the checkout is put to the predicate of `fs-tool-program-rule`, forbidden ones are listed, the source among them is counted with its lines; the rest is data or only a hint).
 
 use std::fs;
 use std::path::Path;
 
-use fs_program_rule::{forbidden, forbidden_by_bytes, Forbidden};
+use fs_tool_program_rule::{forbidden, forbidden_by_bytes, Forbidden};
 
 use super::kinds::Kinds;
 use super::model::Counts;

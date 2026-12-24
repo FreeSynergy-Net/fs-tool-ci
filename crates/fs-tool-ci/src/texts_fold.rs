@@ -1,4 +1,4 @@
-//! Pattern: Facade (the command line of `texts-fold` in, `fs_texts_pack` behind it; rc 0 folded, rc 1 the texts are not sound or a file cannot
+//! Pattern: Facade (the command line of `texts-fold` in, `fs_tool_texts_pack` behind it; rc 0 folded, rc 1 the texts are not sound or a file cannot
 //! be written, rc 2 bad input).
 //!
 //! Two modes (CUT-text-objects 3.7):
@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use fs_texts_pack::{fold, fold_form, read_mf2_dir, Common, PackError};
+use fs_tool_texts_pack::{fold, fold_form, read_mf2_dir, Common, PackError};
 
 /// Arguments of `texts-fold`.
 #[derive(Args, Clone)]

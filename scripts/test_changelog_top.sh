@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The topmost section of CHANGELOG.md is `## Unreleased...` or exactly `## <version of crates/fs-release/Cargo.toml>` (no date in the heading: the
+# The topmost section of CHANGELOG.md is `## Unreleased...` or exactly `## <version of crates/fs-tool-ci/Cargo.toml>` (no date in the heading: the
 # tag comparison of test_changelog_released.sh needs the plain `## X.Y.Z`), and it is not empty. Counter-checks on copies: a date in the heading,
 # another version, an empty section, a missing section.
 #   bash scripts/test_changelog_top.sh
@@ -11,7 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 fails=0
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fails=$((fails + 1)); }
-ver="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$repo/crates/fs-release/Cargo.toml" | head -1)"
+ver="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$repo/crates/fs-tool-ci/Cargo.toml" | head -1)"
 [ -n "$ver" ] || { echo "FAIL no crate version found"; exit 1; }
 
 # check <changelog>: 0 = the first `## ` heading is `## Unreleased...` or `## <ver>` and its section has text

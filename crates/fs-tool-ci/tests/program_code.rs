@@ -122,9 +122,9 @@ fn a_listed_program_that_shrank_is_green() {
 
 #[test]
 fn this_gate_uses_the_one_rule() {
-    // the predicate lives in `fs_program_rule` only; this gate has no copy (the blueprint half of this row stays in fs-tool-release with fs-blueprint)
+    // the predicate lives in `fs_tool_program_rule` only; this gate has no copy (the blueprint half of this row stays in fs-tool-release with fs-blueprint)
     let scan = include_str!("../src/program_code/scan.rs");
-    assert!(scan.contains("fs_program_rule::{forbidden"));
+    assert!(scan.contains("fs_tool_program_rule::{forbidden"));
 }
 
 #[test]

@@ -60,11 +60,11 @@ jobs:
       - name: crate-names baseline may only shrink (fs-ci check-crate-names --list-ratchet against origin/main)
         id: crate-names-ratchet
         continue-on-error: true
-        run: cargo run --locked -q -p fs-tool-ci -- check-crate-names . --repo fs-tool-release --list-ratchet
+        run: cargo run --locked -q -p fs-tool-ci -- check-crate-names . --repo fs-tool-ci --list-ratchet
       - name: crate names carry a keyword, a bare fs-<name> only in a program repo, no new use of an old name (fs-ci check-crate-names, a new finding is red even with an untouched baseline)
         id: crate-names
         continue-on-error: true
-        run: cargo run --locked -q -p fs-tool-ci -- check-crate-names . --repo fs-tool-release
+        run: cargo run --locked -q -p fs-tool-ci -- check-crate-names . --repo fs-tool-ci
       - name: generated pointer members equal the tool output (fs-ci check-pointers; this repo owns no published row, so it is green by itself, the same gate runs in the repos that own pointers through actions/pointer-probe)
         id: pointers
         continue-on-error: true

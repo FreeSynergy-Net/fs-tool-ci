@@ -421,8 +421,8 @@ repo = "FreeSynergy-Net/fs-tool-release"
 repository_id = 1448169506
 crates = [
   "fs-tool-gate-check",
-  "fs-neutral-check",
-  "fs-program-rule",
+  "fs-tool-neutral-check",
+  "fs-tool-program-rule",
   "fs-release-chain",
-  "fs-texts-pack",
+  "fs-tool-texts-pack",
 ]

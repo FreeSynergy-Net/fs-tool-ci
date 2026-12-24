@@ -13,7 +13,7 @@ on:
       # `toJSON(job)`): a caller that pins `check.yml@v0.0.18` builds the command from the tag commit itself, so the command always fits the tag and no SHA has to stand in the file
       # (the tag commit cannot name itself). A full commit SHA given here wins. Never a branch or a tag name.
       blueprint-rev: { type: string, default: "", description: "Commit of fs-release the command `fs-blueprint` is built from: a full SHA, or empty = the commit of this workflow file (for a caller pinned to a tag: the tag commit)" }
-      neutral: { type: string, default: "warn", description: "Neutral check (G2): off = not run; warn = `fs-neutral-check` runs (toolkit names, types, units in schema, forms and block files; Blinc in the Cargo graph when the repo has `[neutral] blinc-crates` in .fs-rules.toml) and shows its findings (the job stays green); block = a finding fails the job. Built from `blueprint-rev`" }
+      neutral: { type: string, default: "warn", description: "Neutral check (G2): off = not run; warn = `fs-tool-neutral-check` runs (toolkit names, types, units in schema, forms and block files; Blinc in the Cargo graph when the repo has `[neutral] blinc-crates` in .fs-rules.toml) and shows its findings (the job stays green); block = a finding fails the job. Built from `blueprint-rev`" }
       full: { type: boolean, default: false, description: "On branches unreviewed/* the test gate runs only the crates changed against main and their dependants; true forces the whole workspace (main and tags always test everything)" }
       profile: { type: string, default: "", description: "nextest profile of the TEST gate, a name from .config/nextest.toml of the caller. Empty = by ref: tag -> release, every other ref (unreviewed/*, main, workflow_dispatch) -> quick. A profile the caller does not define is said in the log and the default profile (everything) runs, so repos without profiles stay green" }
       profile_extra: { type: string, default: "", description: "Extra nextest profile run after the first (also-profile). Empty = rotation: main = security; unreviewed/** = picture -> platform -> time by the number n of the commits origin/main..HEAD, profile = list[(n - 1) mod 3], n = 0 = picture (and `security` runs on EVERY unreviewed push, whatever this input says); tags nothing. A name forces that profile, off = none (both ONLY on unreviewed/**: main always runs security, tags none). A profile the caller does not define is skipped with a log line and counts as NOT run (the job summary says so)" }
@@ -264,9 +264,9 @@ jobs:
           land-profiles: ${{ github.ref == 'refs/heads/main' && 'picture platform' || startsWith(github.ref, 'refs/heads/unreviewed/') && 'picture platform security' || '' }}
           land-base: ${{ !inputs.full && (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before || startsWith(github.ref, 'refs/heads/unreviewed/') && steps.rotation.outputs.base) || '' }}
       # Neutral check (G2): no toolkit (name, type, unit; and, with `[neutral] blinc-crates` in .fs-rules.toml, no Blinc in the Cargo graph of a crate that is not listed) in the contracts and data of the repo.
-      # Same revision rule as the blueprint step: the input `blueprint-rev`, or empty = the commit of THIS workflow file (a caller pinned to a tag builds the tag commit). The small binary `fs-neutral-check`
+      # Same revision rule as the blueprint step: the input `blueprint-rev`, or empty = the commit of THIS workflow file (a caller pinned to a tag builds the tag commit). The small binary `fs-tool-neutral-check`
       # (not the whole fs-release) is built: same code as `fs-release check-neutral`. A repo without matching files is green. Self test: crates/fs-release/tests/check_yml_neutral.rs.
-      - name: Neutral check (fs-neutral-check)
+      - name: Neutral check (fs-tool-neutral-check)
         id: neutral-check
         continue-on-error: true
         if: inputs.neutral != 'off'
@@ -280,8 +280,8 @@ jobs:
           [[ "$REV" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::input blueprint-rev must be a full commit SHA, or empty when this workflow runs from fs-release"; exit 2; }
           # a restored cargo cache may hold an OLD copy of the freesynergy index (fs-kernel-registry ^0.7.4 not found, candidates up to 0.6.19): drop it, cargo fetches it fresh
           rm -rf "${CARGO_HOME:-$HOME/.cargo}"/registry/index "${CARGO_HOME:-$HOME/.cargo}"/registry/cache
-          CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-ci --rev "$REV" --locked --root "$RUNNER_TEMP/fsnc" fs-neutral-check
-          "$RUNNER_TEMP/fsnc/bin/fs-neutral-check" . --mode "$MODE"
+          CARGO_REGISTRIES_FREESYNERGY_INDEX=https://github.com/FreeSynergy-Net/fs-crates cargo install --git https://github.com/FreeSynergy-Net/fs-tool-ci --rev "$REV" --locked --root "$RUNNER_TEMP/fsnc" fs-tool-neutral-check
+          "$RUNNER_TEMP/fsnc/bin/fs-tool-neutral-check" . --mode "$MODE"
       - name: fs-blueprint (sheet module probe)
         if: hashFiles('.github/workflows/release.yml') != '' && hashFiles('commands.toml') != '' && hashFiles('Cargo.toml') == ''
         env:

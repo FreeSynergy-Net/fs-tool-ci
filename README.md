@@ -7,7 +7,7 @@ It was born from `fs-tool-release` as one clean first commit (see `CHANGELOG.md`
 ## What is here
 
 - `actions/` and `.github/workflows/`: setup-rust, check, release (with its `_release-*` jobs), the gates, the Windows check and the platform checks.
-- `crates/`: `fs-tool-ci` (binary `fs-ci`), `fs-tool-sys` (shared base), `fs-tool-allow-list`, `fs-tool-architecture-check`, `fs-tool-gate-check`, `fs-neutral-check`, `fs-texts-pack`, `fs-program-rule`, `fs-tool-bin-build`, `fs-tool-pointer-text`.
+- `crates/`: `fs-tool-ci` (binary `fs-ci`), `fs-tool-sys` (shared base), `fs-tool-allow-list`, `fs-tool-architecture-check`, `fs-tool-gate-check`, `fs-tool-neutral-check`, `fs-tool-texts-pack`, `fs-tool-program-rule`, `fs-tool-bin-build`, `fs-tool-pointer-text`.
 - `data/`: the data files of owner `ci` and `shared` (`file-owners.toml` of the split names the owner of each file).
 - `configs/`, `templates/`, `examples/callers/`, `scripts/` (only what the actions and workflows use).
 
