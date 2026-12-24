@@ -1,18 +1,15 @@
-# Probe: a PLANNED windows leg that is not green (here red on purpose AFTER it uploaded its package, like the real build/smoke split) must hold finalize back: nothing is published, so `gh run rerun --failed` can complete the tag (CLAUDE.md section 4, Windows always on; the tag of fs-tool-capture v0.0.5/v0.0.6 was burned when Linux published alone). An OPTIONAL target (macos) that is red must not hold finalize back, and its package must
+# Probe: a PLANNED windows leg that is not green (here red on purpose AFTER it uploaded its package, like the real build/smoke split) must hold finalize back: nothing is published, so `gh run rerun --failed` can complete the tag (CLAUDE.md section 4, Windows always on; a tag was once burned when Linux published alone). An OPTIONAL target (macos) that is red must not hold finalize back, and its package must
 # not reach dist. The `if:` of `finalize` is the one of release.yml, word for word, and the block `select-dist` is the one of _release-finalize.yml
 # (scripts/test_finalize_condition.sh compares both and evaluates the real condition on a table of cases and mutants). It does NOT call release.yml (that would sign, draft and
 # publish a tag): only the needs/if logic and the package selection run here.
 # Three cases in one run: (1) linux green, windows (planned) red: finalize MUST NOT run; (2) linux red (`linux-neg`): finalize-neg MUST NOT run; (3) linux green, windows green (`windows-ok`), macos red (`macos-red`): finalize-opt MUST run.
 # The job `verdict` is green only when all three behaved as wanted and windows stayed visibly red. Proving the re-run completes the tag (the skipped finalize runs as a dependent after `gh run rerun --failed`) is done once live on this probe before the first real tag relies on it.
-# The push trigger exists because a workflow_dispatch needs the workflow on the default branch; after the merge the entry for the branch is harmless (the branch is gone).
+# Started by hand (workflow_dispatch; the workflow is on the default branch).
 name: win-finalize-probe
 on:
   workflow_dispatch:
     inputs:
       unused: { description: "none", default: "" }
-  push:
-    branches: [unreviewed/win-finalize, unreviewed/win-finalize-r2]
-    paths: [".github/workflows/win-finalize-probe.yml", ".github/workflows/release.yml", ".github/workflows/_release-finalize.yml", "actions/draft-release/**", "scripts/test_finalize_condition.sh"]
 
 permissions:
   contents: read
