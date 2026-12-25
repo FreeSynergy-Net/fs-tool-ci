@@ -2,6 +2,7 @@
 
 ## 0.0.1
 
+- `scripts/sealed-run` and `scripts/sealed-run.d/` are deleted (AI-assisted by Claude Sonnet 5.5; Removed, security class: a script that starts programs in a sandbox is removed): no workflow, crate, test or document referred to them (a grep over the whole repository found only the folder itself), and the advisor ruling of 25.12. is DELETE.
 - `scripts/check-twin-data.sh` (AI-assisted by Claude Sonnet 5.5; Changed, security class: a gate): every line names the sha of the fs-tool-release main it read, and an unreadable head of the twin is red; self test with two more rows.
 - `scripts/check-twin-data.sh` + step `twindata` in `lint.yml` (AI-assisted by Claude Sonnet 5.5; Added, security class: a gate and a workflow file): `data/security-list.toml`, `data/identity.toml` and `data/signing-purposes.toml` must be byte-equal to the same files of fs-tool-release main; a difference, a missing twin or an API error is red; self test `scripts/test_twin_data.sh` (mock `gh`, five rows). A bridge until the files have one owner.
 - `release.yml` (AI-assisted by Claude Sonnet 5.5; Changed, security class: a release gate): the `tag-check` pin moves from 9f3b5ec5 to 0bd1795b (the action with the "table missing" stop); `crates/fs-tool-ci/tests/ci_tools_pinned.rs` names the same sha. Test fixtures: the blinc approval expiry in `tests/packaging/blinc_lock.sh` is 2099-12-31 instead of 2026-12-24, which had made the packaging test red once the machine date passed it.
