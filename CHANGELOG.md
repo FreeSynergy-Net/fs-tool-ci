@@ -2,6 +2,7 @@
 
 ## 0.0.1
 
+- `scripts/check-twin-data.sh` (AI-assisted by Claude Sonnet 5.5; Changed, security class: a gate): every line names the sha of the fs-tool-release main it read, and an unreadable head of the twin is red; self test with two more rows.
 - `scripts/check-twin-data.sh` + step `twindata` in `lint.yml` (AI-assisted by Claude Sonnet 5.5; Added, security class: a gate and a workflow file): `data/security-list.toml`, `data/identity.toml` and `data/signing-purposes.toml` must be byte-equal to the same files of fs-tool-release main; a difference, a missing twin or an API error is red; self test `scripts/test_twin_data.sh` (mock `gh`, five rows). A bridge until the files have one owner.
 - `release.yml` (AI-assisted by Claude Sonnet 5.5; Changed, security class: a release gate): the `tag-check` pin moves from 9f3b5ec5 to 0bd1795b (the action with the "table missing" stop); `crates/fs-tool-ci/tests/ci_tools_pinned.rs` names the same sha. Test fixtures: the blinc approval expiry in `tests/packaging/blinc_lock.sh` is 2099-12-31 instead of 2026-12-24, which had made the packaging test red once the machine date passed it.
 - `actions/tag-check/wait.sh` (AI-assisted by Claude Sonnet 5.5; Changed (behaviour), security class: a release gate): a missing or unreadable table `check-workflows.tsv` now stops the step at once with "table missing" instead of falling back to check.yml silently and waiting up to 150 minutes; the action description names the closed table; docs say the evidence is the workflow file at the tagged commit.
