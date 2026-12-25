@@ -39,6 +39,12 @@ jobs:
         id: registryenv
         continue-on-error: true
         run: bash scripts/registry-env-gate.sh . && bash scripts/test_registry_env_gate.sh
+      - name: twin data (security list, identity, signing purposes equal fs-tool-release main) and its self test
+        id: twindata
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/test_twin_data.sh && bash scripts/check-twin-data.sh .
       - name: python
         id: python
         continue-on-error: true
@@ -51,6 +57,7 @@ jobs:
             shellcheck ${{ steps.shellcheck.outcome }}
             pinrefs ${{ steps.pinrefs.outcome }}
             registryenv ${{ steps.registryenv.outcome }}
+            twindata ${{ steps.twindata.outcome }}
             python ${{ steps.python.outcome }}
         run: |
           red=0
