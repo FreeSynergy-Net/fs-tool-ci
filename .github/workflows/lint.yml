@@ -216,6 +216,10 @@ jobs:
         id: licence-gate-self
         continue-on-error: true
         run: bash scripts/test_licence_gate.sh
+      - name: gates tag check self test (equal tags, an extra local tag, a tag only the origin has, unreadable origin, no origin; mutant)
+        id: gates-tags
+        continue-on-error: true
+        run: bash scripts/test_gates_tags.sh
       - name: gates --like-ci and Beleg self test (301-line test file, foreign toolchain, mutants)
         id: gates-like-ci
         continue-on-error: true
@@ -279,6 +283,7 @@ jobs:
             gates-error-list ${{ steps.gates-error-list.outcome }}
             licence-gate-self ${{ steps.licence-gate-self.outcome }}
             gates-like-ci ${{ steps.gates-like-ci.outcome }}
+            gates-tags ${{ steps.gates-tags.outcome }}
             ci-collecting-step ${{ steps.ci-collecting-step.outcome }}
             pin-kaskade-scripts ${{ steps.pin-kaskade-scripts.outcome }}
             packaging-tests-plan ${{ steps.packaging-tests-plan.outcome }}

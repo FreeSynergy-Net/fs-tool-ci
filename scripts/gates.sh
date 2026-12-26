@@ -55,6 +55,7 @@ fi
 # shellcheck source=scripts/lib_gates_list.sh
 . "$here/lib_gates_list.sh"
 caller_path="$PATH" # for the MSRV step only: it needs the rustup proxies of the caller, not the pinned folder
+if [ -n "$like_ci" ] && [ -z "${CI:-}" ]; then gates_tags_check "$root" || exit 1; fi
 gates_pin_toolchain "$RUSTUP_TOOLCHAIN" "$like_ci" || exit 1 # before the first cargo call (lock mode below)
 gates_guard_lock "$root" || exit 1
 guard_snap=""

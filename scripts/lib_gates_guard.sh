@@ -97,3 +97,24 @@ gates_guard_compare() {
   diff "$1" "$2" | grep -E '^[<>]' >&2 || true
   return 1
 }
+
+# Tag check of --like-ci: a clone made from a local worktree carries old local tags, which turns the selftest `test_changelog_released` red
+# (rc=1 instead of the named exception). The run is refused (rc 1) when this clone has a tag that `origin` does not have, or has under another object;
+# a tag only the origin has is fine (a plain `git clone <GitHub url>` has exactly the tags of its origin; docs/usage.md).
+# gates_tags_check <root>: rc 0 when every local tag is at `origin` with the same object, or when there is no origin or it cannot be read
+# (the second case prints one line: the check did not run). rc 1 prints the tags that differ.
+gates_tags_check() {
+  local root="$1" local_tags origin_tags diff_out
+  git -C "$root" remote get-url origin >/dev/null 2>&1 || return 0
+  if ! origin_tags="$(git -C "$root" ls-remote --tags --refs origin 2>/dev/null)"; then
+    echo "gates: tag check not run: origin could not be read" >&2
+    return 0
+  fi
+  origin_tags="$(printf '%s\n' "$origin_tags" | sed -n 's|^\([0-9a-f]*\)\trefs/tags/\(.*\)$|\2 \1|p' | sort)"
+  local_tags="$(git -C "$root" for-each-ref --format='%(refname:strip=2) %(objectname)' refs/tags | sort)"
+  diff_out="$(comm -23 <(printf '%s\n' "$local_tags") <(printf '%s\n' "$origin_tags") | sed '/^$/d;s/^/only here or other object: /')"
+  [ -z "$diff_out" ] && return 0
+  echo "gates FAILED: this clone has tags that its origin does not have (a clone made from a local worktree carries old local tags); make the clone from GitHub: git clone <url>" >&2
+  printf '%s\n' "$diff_out" >&2
+  return 1
+}
