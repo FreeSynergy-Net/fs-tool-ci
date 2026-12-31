@@ -1,8 +1,5 @@
 //! Pattern: Specification (a gate is a rule over a checkout; each rule returns its findings, the caller combines them). Types and the notion "own crate" of the source gates.
 
-/// The git index of the registry `freesynergy` as it stands in `registry+<URL>` of a lock (without `.git` and a closing slash).
-pub const REGISTRY: &str = "https://github.com/freesynergy-net/fs-crates";
-
 /// Which rule found something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {

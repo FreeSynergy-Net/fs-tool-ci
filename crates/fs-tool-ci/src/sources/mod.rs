@@ -1,5 +1,6 @@
 //! Pattern: Facade (module list of the source gates; the rules are in `lock`, `manifest` and `publish`, the command in `run`).
 
+mod address;
 mod lock;
 mod manifest;
 mod model;

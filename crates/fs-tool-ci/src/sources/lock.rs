@@ -5,7 +5,8 @@ use std::path::Path;
 
 use cargo_lock::Lockfile;
 
-use super::model::{is_own_url, norm_registry, Finding, Gate, REGISTRY};
+use super::address::is_our_registry;
+use super::model::{is_own_url, Finding, Gate};
 use super::own::{crates_io_exception, Own};
 
 /// Findings of the lock `file` (name used in the message).
@@ -84,5 +85,5 @@ fn is_registry(src: &str) -> bool {
     ["registry+", "sparse+"]
         .iter()
         .find_map(|p| src.strip_prefix(p))
-        .is_some_and(|u| norm_registry(u) == REGISTRY)
+        .is_some_and(is_our_registry)
 }

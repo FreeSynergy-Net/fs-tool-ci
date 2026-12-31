@@ -50,7 +50,7 @@ pub fn lock(pkgs: &[(&str, &str, &str)]) -> String {
             "\n[[package]]\nname = \"{n}\"\nversion = \"{v}\"\nsource = \"{src}\"\n"
         )
         .unwrap();
-        if src.starts_with("registry+") {
+        if src.starts_with("registry+") || src.starts_with("sparse+") {
             writeln!(s, "checksum = \"{SUM}\"").unwrap();
         }
     }
