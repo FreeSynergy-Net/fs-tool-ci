@@ -7,7 +7,7 @@ const ADDRESSES: &str = include_str!("../../../../data/registry-address.toml");
 
 /// The `url` of the first table of `key` in the data file, lower case, without a closing slash.
 fn address_of(key: &str) -> Option<String> {
-    let doc: Value = ADDRESSES.parse().ok()?;
+    let doc: Value = toml::from_str(ADDRESSES).ok()?;
     let url = doc.get(key)?.as_array()?.first()?.get("url")?.as_str()?;
     Some(url.trim_end_matches('/').to_ascii_lowercase())
 }
