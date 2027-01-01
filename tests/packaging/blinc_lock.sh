@@ -82,7 +82,7 @@ if lock "blinc_app=$B?tag=fs-blinc-3#$S3" | LK; then fail "blinc-lock: an expire
 check_in "blinc-lock: the expired error names tag and date" "$(cat "$TB/out")" "approval of fs-blinc-3 expired on 2026-12-31"
 lock "blinc_app=$B?tag=fs-blinc-3.1#$S31" | LK && fail "blinc-lock: a lock is red while ANY approval is expired" || pass "blinc-lock: any expired entry makes the gate red (forces the cleanup)"
 lock | LK && fail "blinc-lock: a lock without Blinc is also red once an entry expired" || pass "blinc-lock: expiry is red for every repo, also without Blinc"
-unset BLINC_TODAY
+export BLINC_TODAY=2026-11-12  # a fixed test day (never the real date: the old URL and the approvals have real expiry days)
 printf 'fs-blinc-3 %s\nfs-blinc-3 %s\n' "$S3" "$S31" > "$TB/approved2.txt"
 if python3 -I "$ROOT/scripts/check_blinc_lock.py" --approved "$TB/approved2.txt" - </dev/null >/dev/null 2>&1; then fail "blinc-lock: a tag listed twice must fail"; else pass "blinc-lock: a tag listed twice fails"; fi
 printf 'fs-blinc-3 %s # expires 2026-13-45\n' "$S3" > "$TB/approved2.txt"
@@ -168,7 +168,7 @@ if lockx "$N_OK" | LK; then fail "blinc-extra: an expired EXTRA approval must be
 check_in "blinc-extra: the expired error names name, tag and date" "$(cat "$TB/out")" "approval of extra blinc_noise fs-blinc_noise-0.1.0-1 expired on 2026-12-31"
 if lockx "blinc_noise 0.1.0 $XO/blinc_noise?tag=fs-blinc_noise-0.1.0-2#$SC" | LK; then fail "blinc-extra: any expired entry makes the gate red"; else pass "blinc-extra: any expired entry makes the gate red, also for the other tag"; fi
 if lockx | LK; then fail "blinc-extra: expiry is red also for a lock without Blinc"; else pass "blinc-extra: expiry is red for every repo"; fi
-unset BLINC_TODAY
+export BLINC_TODAY=2026-11-12  # a fixed test day (never the real date: the old URL and the approvals have real expiry days)
 # the real file carries exactly the four fork approvals (tag, full sha, base) and loads
 RA="$ROOT/scripts/blinc-approved.txt"
 [ "$(grep -c '^extra ' "$RA")" = 4 ] && pass "blinc-extra: real blinc-approved.txt has exactly four extra lines" || fail "blinc-extra: real blinc-approved.txt must have exactly four extra lines"

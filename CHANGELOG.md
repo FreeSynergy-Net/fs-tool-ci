@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed (tool-maintenance; AI-assisted by Claude Sonnet 5.5): `scripts/blinc-approved.txt` drops the two approvals `fs-blinc-3.1` and `fs-blinc-3.2`, which expired on 2026-12-31 (an expired entry turns the Blinc lock gate red for every repo since 2027-01-01); the Blinc fixtures of the gates tests run on a fixed test day (`BLINC_TODAY=2026-11-12`), never on the real date.
+
 ## 0.0.1
 
 - `data/security-list.toml` (AI-assisted by Claude Sonnet 5.5; Changed, security class: the list of repositories whose changes need two advisors; data only): the twin of fs-tool-release main 8f691967: the rules of the repos of the new core (the `fs-core-*` repos, `fs-core-contract` and `fs-core-os` as crates of the connector repo) and the changed reason of the connector repo arrive; the file is copied byte for byte (`scripts/check-twin-data.sh` is green again for the three shared files). The entry `fs-operators-guard-actors` is not in the tool main yet and follows with its tool head.
