@@ -1,7 +1,10 @@
 # data/security-list.toml: the ONE list of what is security-relevant in the org. Owned by the advisors (changed only with rows of two).
-# User decision 23.12.2026 (CUT-release-lines §17, recorded at its end): a LIBRARY release waits for the human `release-signing`
-# approval only when it touches a security-listed crate; every other library release goes through automatically. Programs keep
-# their approval as today.
+# User decision 23.12.2026 (CUT-release-lines §17, recorded at its end): a LIBRARY release is held to the security floor only when it
+# touches a security-listed crate; every other library release goes through automatically. Programs keep their approval as today.
+# User decision 29.12.2026 (QUESTION 99): there is no human click gate any more. What the code does: the finalize job of a listed crate
+# still runs in the `release-signing` environment, which has no required reviewers since 29.12.2026. The floor is the PROCESS around it
+# (checked by the advisors and the land and tag steps of the sessions, not by this code): two TAG rows from two advisors on the exact head, green CI, the signing step, the
+# additions-only check of the index, and a post-release row.
 #
 # What is in the file NOW: the [approval] rules and the [org-rule] (the repos that need an explicit preapproval entry; moved here from
 # .fs/preapproved.toml in the commit where the preapproval reader started to read it from here). [modules] (the module names only
@@ -9,15 +12,15 @@
 # Changed ONLY in a commit with rows of two advisors (changed_by names them; the text is a check, the rows are the floor).
 # A name can be added by anyone's proposal; REMOVING a name is a security change of the release path.
 
-changed_by = "Advisor2 + Advisor4 (new core repos), earlier Advisor1 + Advisor3 + Advisor4, rows in fable/release/VERDICTS-2026-12-09.md, 26.12.2026"
+changed_by = "Advisor1 + Advisor4 (fs-os-activity-x11 and fs-os-activity-wayland as approval repos, 31.12.2026), earlier Advisor2 + Advisor4 (fs-format-fsr and fs-format-fsf as approval repos, 31.12.2026), earlier Advisor3 + Advisor4 (fs-format-fsp as approval repo and the sealed constructor RelayOptIn, 31.12.2026), earlier Advisor2 + Advisor4 (fs-format-cargo-index as approval repo, 30.12.2026), earlier Advisor3 + Advisor4 (fs-module-messages as approval repo after the user's rename, 30.12.2026), earlier Advisor1 + Advisor4 (wording of the floor after the user's decision QUESTION 99, 29.12.2026), earlier Advisor1 + Advisor4 (fs-module-door, 29.12.2026), earlier Advisor1 + Advisor4 (fs-core-os and fs-core-connections as approval repos after the user's renames, 29.12.2026), earlier Advisor1 + Advisor3 (fs-format-tuf, 29.12.2026), earlier Advisor1 + Advisor4 (fs-core-operators as approval repo after the user's rename, 29.12.2026), earlier Advisor3 + Advisor4 (fs-core-objects as approval repo after the user's rename, 29.12.2026), earlier Advisor1 + Advisor4 (plural family roots kept out of the org rule, 29.12.2026), earlier Advisor1 + Advisor3 (fs-module-guard, 29.12.2026), earlier Advisor1 + Advisor4 (future core names kept out of the org rule, 29.12.2026), earlier Advisor2 + Advisor4 (new core repos), earlier Advisor1 + Advisor3 + Advisor4, rows in fable/release/VERDICTS-2026-12-09.md, 26.12.2026"
 
 # RELEASE APPROVAL (libraries). The release workflow runs INSIDE the repo, so the repo is a fact, not a claim (advisors 22.12.2026):
 #    a repo rule lists every publishable crate of that repo, so a new crate in a listed repo is listed at birth (stricter yes, weaker
 #    never). Pointer crates live in their target's repo and are covered by it. If ANY changed crate of the tag is listed, the finalize job
-#    runs in the `release-signing` environment (human click); else it runs without. A crate never released before counts as changed.
-#    Floors in code: an unreadable or empty list = every library release waits (fail closed, with a kit row); REMOVING an entry needs rows
+#    runs in the `release-signing` environment (no required reviewers since 29.12.2026; the floor above is the process around it); else it runs without. A crate never released before counts as changed.
+#    Floors in code: an unreadable or empty list = every library release runs in the `release-signing` environment (fail closed, with a kit row); REMOVING an entry needs rows
 #    of two advisors (the one-sentence `reason` is a check, not the floor). The fs-kernel- prefix is NOT here (every kernel release would
-#    wait for a click): only the explicit kernel repos below. Not listed on purpose: fs-kernel-components, fs-kernel-forms, sheet modules
+#    run in the `release-signing` environment): only the explicit kernel repos below. Not listed on purpose: fs-kernel-components, fs-kernel-forms, sheet modules
 #    and programs (data packages, never in the registry), legacy program repos (the org rule keeps them against name squatting).
 
 [[approval.prefix]]
@@ -55,7 +58,7 @@ name = "fs-kernel-objects"
 reason = "The object store and its encryption: a wrong release can leak or corrupt every module's data."
 [[approval.repo]]
 name = "fs-kernel-interfaces"
-reason = "The contracts of the door, the guard, the vault and the connections: one tag is one click."
+reason = "The contracts of the door, the guard, the vault and the connections: one tag is held to the security floor."
 [[approval.repo]]
 name = "fs-kernel-types"
 reason = "The shared value types (Secret, SecretId, PersonRef): a wrong release changes what every secret and identity looks like."
@@ -78,16 +81,43 @@ reason = "The vault: secrets, the presence proof, the lease (every crate of the 
 name = "fs-module-person"
 reason = "Who a person is (one person = one account): identity and consent data."
 [[approval.repo]]
-name = "fs-module-group"
-reason = "Groups and rights: who may do what."
+name = "fs-module-groups"
+reason = "Groups and rights: who may do what (the repo fs-module-group was renamed to fs-module-groups; the old tags stay there)."
+[[approval.repo]]
+name = "fs-module-people"
+reason = "Who a person is (one person = one account): identity and consent data (the repo fs-module-person was renamed to fs-module-people; the old tags up to v0.9.1 stay there)."
 [[approval.repo]]
 name = "fs-module-access"
 reason = "Access decisions of the modules."
 [[approval.repo]]
-name = "fs-module-guard"
-reason = "The AI guard: what an AI seat may do; a weaker release lets an AI act without the person."
+name = "fs-operator-guard"
+reason = "The AI guard (crates fs-operator-guard and fs-operator-guard-rules): what an AI seat may do and which actors pass, humans only or humans and released AIs; a weaker release lets an AI act without the person."
 [[approval.repo]]
-name = "fs-module-message"
+name = "fs-module-guard"
+reason = "The stateful guard module (the AI guard's sheet and the natives that write it: device keys, invitations, releases, consent, guard mode, guard log); it depends on fs-operator-guard, which decides; a weaker release lets an AI act without the person."
+[[approval.repo]]
+name = "fs-format-tuf"
+reason = "TUF update metadata (the repo of the crate fs-format-tuf, the successor of fs-lib-tuf): it decides whether a catalog file may be believed; a weaker release lets a forged catalog pass."
+[[approval.repo]]
+name = "fs-format-fsr"
+reason = "The self-record of a repo (.fs/repo.toml): the tools discover repos by reading it, so a weaker release changes which repos the tools see and under which name and kind."
+[[approval.repo]]
+name = "fs-format-fsf"
+reason = "The frontend file reader (the header of a frontend: name, engine, extends, style): a weaker release lets a frontend start in another engine or under another name than its file says."
+[[approval.repo]]
+name = "fs-format-cargo-index"
+reason = "The index writer with the floors of what enters our registry index (attestation, checksum, one owner per name, security names pinned, no rewritten version): a weaker release lets a forged crate into the index."
+[[approval.repo]]
+name = "fs-format-fsp"
+reason = "The reader of the program file and the module sheet that the installer trusts: what it accepts is what gets installed, so a weaker release lets a forged or malformed program through the installer trust boundary."
+[[approval.repo]]
+name = "fs-module-door"
+reason = "The door (caller identity, permits, signing, session keys): the new home of fs-kernel-rpc; a weaker release lets a caller pass as another."
+[[approval.repo]]
+name = "fs-operator-signature"
+reason = "The TUF chain check (the signature operator): it decides whether a catalog file may be believed; a weaker release lets a forged catalog pass. It carries the trust of the former fs-signing-tuf, which the org rule covered by its prefix."
+[[approval.repo]]
+name = "fs-module-messages"
 reason = "Messages and the guard hooks (the contract fs-module-message-contract is the guard's only way in)."
 [[approval.repo]]
 name = "fs-module-capture"
@@ -187,6 +217,14 @@ name = "fs-os-unix"
 reason = "The shared Unix family code of the OS root, until its last release is gone."
 
 [[approval.repo]]
+name = "fs-os-activity-x11"
+reason = "The X11 window part of the OS root: decides which windows are ours (what a take of a window may show)."
+
+[[approval.repo]]
+name = "fs-os-activity-wayland"
+reason = "The Wayland screen part of the OS root: what a whole-screen take reads from the desktop portal."
+
+[[approval.repo]]
 name = "fs-lib-system-program"
 reason = "Starts the system programs of the OS root."
 
@@ -234,19 +272,19 @@ reason = "Signs TUF metadata (renamed to fs-signing-tuf later)."
 name = "fs-lib-identity"
 reason = "Who a person is: the identity facts access decisions rest on."
 
-# The new core (user order 26.12.2026: the `fs-core-*` repos replace the old kernel). First tags of these repos wait for the human click like the old kernel repos they replace.
+# The new core (user order 26.12.2026: the `fs-core-*` repos replace the old kernel). First tags of these repos are held to the security floor like the old kernel repos they replace.
 [[approval.repo]]
 name = "fs-core-registry"
 reason = "The registry of the new core (fs-core-value, fs-core-command): PersonRef, ObjectId, Reference, the door's refusal codes and answer bytes: a wrong release changes what every identity, object and refusal looks like."
 [[approval.repo]]
 name = "fs-core-connector"
-reason = "The connector repo with its crates fs-core-contract (the stamp bytes and the schemas every part signs and reads), fs-core-connector (the frames of the connection and the accept that measures the peer and refuses another user) and fs-core-os (the private folder, the trusted path, the peer and process facts the door decides on): a weaker release lets a foreign user or process in or changes what a stamp means."
+reason = "The connector repo with its crates fs-core-contract (the stamp bytes and the schemas every part signs and reads) and fs-core-connector (the frames of the connection and the accept that measures the peer and refuses another user): a weaker release lets a foreign user or process in or changes what a stamp means."
 [[approval.repo]]
 name = "fs-core-door"
 reason = "The door: decide, mint stamps, keep grants and confirmations; caller identity and permission checks for every part."
 [[approval.repo]]
-name = "fs-core-object"
-reason = "The object contract of the new core: what an object, a field and an owner are; every store and the door read it."
+name = "fs-core-objects"
+reason = "The object contract of the new core (the repo fs-core-object renamed to the plural): what an object, a field and an owner are; every store and the door read it."
 [[approval.repo]]
 name = "fs-core-module"
 reason = "The module contract of the new core: what a module may declare, claim and run."
@@ -257,11 +295,22 @@ reason = "The parent of the formats: the trait, directory and shared limits that
 name = "fs-core-starter"
 reason = "Takes the first input of a person (command line, link, program file), finds the installed program through a handle chain opened without following links, asks the module host to start what it needs, and serves the single-instance socket of its window; so it decides what is started for a person and which words reach a running window."
 [[approval.repo]]
+name = "fs-core-operators"
+reason = "The operator contract of the new core (the repo fs-core-operator renamed to the plural): what an operator is, and the filter and guard kinds that extend it; a weaker release lets an operator change what the door or the guard decides."
+[[approval.repo]]
 name = "fs-core-compositor"
 reason = "The one compositor of a person session: routes input, keeps the trusted layer apart from the windows and shows the mark of an AI actor, and hands every action to the workflow host; a weaker release lets a window act as another or hide who acted."
 [[approval.repo]]
 name = "fs-core-engine"
 reason = "The display engine contract of the new core: what a frontend may draw and read of the session."
+
+[[approval.repo]]
+name = "fs-core-os"
+reason = "The OS trunk of the new core (the repo fs-os-root renamed): the private folder, the trusted path, the peer and process facts the door decides on, and what a package kind runs as root; a weaker release lets a foreign user or process in."
+
+[[approval.repo]]
+name = "fs-core-connections"
+reason = "The connections base of the new core (the repo fs-connection-root renamed): how credentials are used for foreign services."
 
 [[approval.crate]]
 name = "fs-components-security"
@@ -274,7 +323,22 @@ reason = "The ActionStarter adapter: decides what a click may write; its heads a
 # fs-tool-release goes into [approval] in the same commit in which any of its crates (for example fs-index-gen) enters the registry; while it is pinned by SHA only it stays out.
 
 # 2. ORG RULE (moved here unchanged from .fs/preapproved.toml [org-rule]; the preapproval reader reads this table).
+# The retired security name `fs-module-group` (renamed to `fs-module-groups` on GitHub) STAYS in except_names: a new repo that takes the freed name must not be covered by the org rule on its first landing.
 [org-rule]
-except_prefixes = ["fs-kernel-", "fs-signing-", "fs-lib-signature", "fs-lib-tuf", "fs-os-sandbox-", "fs-connection-", "fs-service-", "fs-git-host-"]
-except_names = ["fs-tool-release", "fs-crates", "Catalog", "fs-module-vault", "fs-module-access", "fs-module-guard", "fs-module-group", "fs-module-donation",
-  "fs-module-connection", "fs-module-person", "fs-module-files", "fs-module-message", "fs-module-capture", "fs-lib-identity", "fs-service-kanidm", "fs-vaults", "fs-capture", "fs-tool-capture"]
+except_prefixes = ["fs-kernel-", "fs-signing-", "fs-lib-signature", "fs-lib-tuf", "fs-os-sandbox-", "fs-core-objects-", "fs-core-operators-", "fs-connection-", "fs-service-", "fs-git-host-"]
+except_names = ["fs-tool-release", "fs-crates", "Catalog", "fs-module-vault", "fs-module-access", "fs-operator-guard", "fs-operator-signature", "fs-module-group", "fs-module-groups", "fs-module-guard", "fs-module-donation",
+  "fs-module-connection", "fs-module-person", "fs-module-people", "fs-module-files", "fs-module-message", "fs-module-messages", "fs-module-capture", "fs-lib-identity", "fs-service-kanidm", "fs-vaults", "fs-capture", "fs-tool-capture", "fs-core-connections", "fs-core-os", "fs-core-operator", "fs-core-objects", "fs-core-operators", "fs-core-object"]
+
+# GUARDED FILES (goal 2): a path of a repo that decides what the callers of the tool execute. A change of it is a security change of the release path: two advisor rows on the
+# exact sha before it lands. `withdrawn/` of the tool repo: one record per withdrawn tool release (`withdrawn/X.Y.Z.toml`); the callers skip a withdrawn tag and take the next lower one, so a record
+# can switch every caller job to an older binary (shape and format: `withdrawn/README.md`, checked by the tool CI, `fs_release_chain::withdrawn`).
+[[guarded-file]]
+repo = "FreeSynergy-Net/fs-tool-release"
+path = "withdrawn/"
+reason = "a record withdraws a tool release: every caller job then runs an older tool binary"
+
+[[guarded-file]]
+repo = "FreeSynergy-Net/fs-tool-release"
+path = "data/required-checks.toml"
+reason = "the list of the protected checks every kind of flow must call: a removed line switches a protection off for every flow of that kind"
+
