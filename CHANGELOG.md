@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Changed (tool-maintenance; SECURITY; AI-assisted by Claude Sonnet 5.5): the clock of the Blinc lock gate (`scripts/check_blinc_lock.py`) moves only with the command-line option `--test-today YYYY-MM-DD`, refused together with the approval of fs-release main; the environment variable `BLINC_TODAY` is deleted; the gates tests no longer set a fixed day and `tests/packaging/blinc_lock.sh` passes the option for its own date cases (two new rows).
 - Fixed (tool-maintenance; AI-assisted by Claude Sonnet 5.5): `scripts/blinc-approved.txt` drops the two approvals `fs-blinc-3.1` and `fs-blinc-3.2`, which expired on 2026-12-31 (an expired entry turns the Blinc lock gate red for every repo since 2027-01-01); the Blinc fixtures of the gates tests run on a fixed test day (`BLINC_TODAY=2026-11-12`), never on the real date.
 
 ## 0.0.1
